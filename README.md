@@ -65,8 +65,10 @@
 mysql -uroot -p -e "CREATE DATABASE hotel_db DEFAULT CHARSET utf8mb4;"
 mysql -uroot -p hotel_db < docs/hotel_db.sql
 
-# 2. 修改 hotel-server/src/main/resources/application.yaml 中的数据源与 Redis 地址
-#    ⚠️ 该文件当前含明文密钥，务必先按 roadmap 的 P0 步骤外置
+# 2. 复制 application-local.example.yml 为 application-local.yml 并填写密钥
+#    （application-local.yml 已被 .gitignore 忽略，不会提交）
+cp hotel-server/src/main/resources/application-local.example.yml \
+   hotel-server/src/main/resources/application-local.yml
 
 # 3. 编译并启动
 mvn -DskipTests compile
