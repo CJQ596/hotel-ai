@@ -1,4 +1,5 @@
 package com.hotel.system.controller;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hotel.system.common.R;
@@ -32,7 +33,7 @@ public class UserRoomController {
     public R<List<Room>> available(@RequestParam Long roomTypeId) {
         RoomType roomType = roomTypeService.getById(roomTypeId);
         if (roomType == null || roomType.getStatus() != 1) {
-            throw new RuntimeException("房型不存在或已下架");
+            throw new BusinessException("房型不存在或已下架");
         }
 
         LambdaQueryWrapper<Room> wrapper = new LambdaQueryWrapper<>();
@@ -53,7 +54,7 @@ public class UserRoomController {
 
         RoomType roomType = roomTypeService.getById(roomTypeId);
         if (roomType == null || roomType.getStatus() != 1) {
-            throw new RuntimeException("房型不存在或已下架");
+            throw new BusinessException("房型不存在或已下架");
         }
 
         // Step 7 完成后：排除 room_order 中已占用房间

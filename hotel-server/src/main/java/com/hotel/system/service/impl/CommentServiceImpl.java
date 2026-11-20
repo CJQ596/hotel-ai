@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -83,19 +84,19 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment>
                         .eq(RoomOrder::getOrderNo, dto.getOrderNo())
         );
         if (order == null) {
-            throw new RuntimeException("订单不存在");
+            throw new BusinessException("订单不存在");
         }
         if (!order.getUserId().equals(userId)) {
-            throw new RuntimeException("该订单不属于当前用户");
+            throw new BusinessException("该订单不属于当前用户");
         }
         if (!order.getOrderStatus().equals(OrderStatusEnum.FINISH.getCode())) {
-            throw new RuntimeException("订单未完成，暂不可评价");
+            throw new BusinessException("订单未完成，暂不可评价");
         }
 
         Comment existing = getOne(new LambdaQueryWrapper<Comment>()
                 .eq(Comment::getOrderNo, dto.getOrderNo()));
         if (existing != null) {
-            throw new RuntimeException("该订单已评价，请勿重复评价");
+            throw new BusinessException("该订单已评价，请勿重复评价");
         }
 
         Comment comment = new Comment();
@@ -142,7 +143,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment>
 
         Comment comment = getById(dto.getCommentId());
         if (comment == null || comment.getStatus() == 0) {
-            throw new RuntimeException("评论不存在或已删除");
+            throw new BusinessException("评论不存在或已删除");
         }
 
         CommentReply reply = new CommentReply();
@@ -178,7 +179,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment>
 
         Comment comment = getById(dto.getCommentId());
         if (comment == null || comment.getStatus() == 0) {
-            throw new RuntimeException("评论不存在或已删除");
+            throw new BusinessException("评论不存在或已删除");
         }
 
         CommentReport existing = commentReportService.getOne(
@@ -187,7 +188,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment>
                         .eq(CommentReport::getReporterId, userId)
         );
         if (existing != null) {
-            throw new RuntimeException("您已举报过该评论，请等待处理");
+            throw new BusinessException("您已举报过该评论，请等待处理");
         }
 
         CommentReport report = new CommentReport();
@@ -206,10 +207,10 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment>
         Long userId = UserContext.getUserId();
         Comment comment = getById(commentId);
         if (comment == null) {
-            throw new RuntimeException("评论不存在");
+            throw new BusinessException("评论不存在");
         }
         if (!comment.getUserId().equals(userId)) {
-            throw new RuntimeException("只能删除自己的评论");
+            throw new BusinessException("只能删除自己的评论");
         }
         comment.setStatus(0);
         updateById(comment);
@@ -255,7 +256,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment>
     public void adminDeleteComment(Long commentId) {
         Comment comment = getById(commentId);
         if (comment == null) {
-            throw new RuntimeException("评论不存在");
+            throw new BusinessException("评论不存在");
         }
         comment.setStatus(0);
         updateById(comment);
@@ -268,7 +269,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment>
     public void toggleTop(Long commentId) {
         Comment comment = getById(commentId);
         if (comment == null) {
-            throw new RuntimeException("评论不存在");
+            throw new BusinessException("评论不存在");
         }
         comment.setIsTop(comment.getIsTop() == 1 ? 0 : 1);
         updateById(comment);
@@ -325,10 +326,10 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment>
         Long handlerId = UserContext.getUserId();
         CommentReport report = commentReportService.getById(reportId);
         if (report == null) {
-            throw new RuntimeException("举报记录不存在");
+            throw new BusinessException("举报记录不存在");
         }
         if (report.getStatus() != 1) {
-            throw new RuntimeException("该举报已处理过");
+            throw new BusinessException("该举报已处理过");
         }
 
         report.setStatus(dto.getAction());

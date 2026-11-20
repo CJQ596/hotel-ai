@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -47,7 +48,7 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
         String roomNum = dto.getRoomNum();
         HotelCustomer customer = hotelCustomerService.getCurrentLiveCustomerByRoom(roomNum);
         if (customer == null) {
-            throw new RuntimeException("该房间暂无入住顾客，无法下单点餐");
+            throw new BusinessException("该房间暂无入住顾客，无法下单点餐");
         }
 
         List<FoodOrderItemDTO> items = dto.getItems();
@@ -60,11 +61,11 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
         for (FoodOrderItemDTO itemDto : items) {
             FoodProduct product = foodProductService.getById(itemDto.getProductId());
             if (product == null) {
-                throw new RuntimeException("商品不存在：" + itemDto.getProductId());
+                throw new BusinessException("商品不存在：" + itemDto.getProductId());
             }
             int count = itemDto.getCount() != null ? itemDto.getCount() : 1;
             if (product.getStock() < count) {
-                throw new RuntimeException("商品【" + product.getName() + "】库存不足");
+                throw new BusinessException("商品【" + product.getName() + "】库存不足");
             }
 
             product.setStock(product.getStock() - count);
@@ -106,7 +107,7 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
     public void payOrder(Long id) {
         FoodOrder order = getById(id);
         if (!order.getOrderStatus().equals(FoodOrderStatus.WAIT_PAY.getCode())) {
-            throw new RuntimeException("订单状态异常，无法支付");
+            throw new BusinessException("订单状态异常，无法支付");
         }
         order.setPayStatus(1);
         order.setOrderStatus(FoodOrderStatus.WAIT_ACCEPT.getCode());
@@ -124,7 +125,7 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
     public void acceptOrder(Long id) {
         FoodOrder order = getById(id);
         if (!order.getOrderStatus().equals(FoodOrderStatus.WAIT_ACCEPT.getCode())) {
-            throw new RuntimeException("只能对待接单订单进行接单");
+            throw new BusinessException("只能对待接单订单进行接单");
         }
         order.setOrderStatus(FoodOrderStatus.DELIVERING.getCode());
         order.setUpdateTime(LocalDateTime.now());
@@ -135,7 +136,7 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
     public void finishOrder(Long id) {
         FoodOrder order = getById(id);
         if (!order.getOrderStatus().equals(FoodOrderStatus.DELIVERING.getCode())) {
-            throw new RuntimeException("只有配送中的订单才能标记已送达");
+            throw new BusinessException("只有配送中的订单才能标记已送达");
         }
         order.setOrderStatus(FoodOrderStatus.FINISHED.getCode());
         order.setUpdateTime(LocalDateTime.now());
@@ -147,7 +148,7 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
     public void cancelOrder(Long id) {
         FoodOrder order = getById(id);
         if (order.getOrderStatus().equals(FoodOrderStatus.FINISHED.getCode())) {
-            throw new RuntimeException("已送达订单无法取消");
+            throw new BusinessException("已送达订单无法取消");
         }
         order.setOrderStatus(FoodOrderStatus.CANCELLED.getCode());
         order.setUpdateTime(LocalDateTime.now());
@@ -169,7 +170,7 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
     @Override
     public FoodOrderDetailVO getOrderDetail(Long id) {
         FoodOrder order = getById(id);
-        if (order == null) throw new RuntimeException("订单不存在");
+        if (order == null) throw new BusinessException("订单不存在");
 
         LambdaQueryWrapper<FoodOrderItem> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(FoodOrderItem::getOrderNo, order.getOrderNo());

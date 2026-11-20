@@ -1,4 +1,5 @@
 package com.hotel.system.util;
+import com.hotel.system.common.BusinessException;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -32,7 +33,7 @@ public class AesUtil {
             byte[] encrypted = cipher.doFinal(plainText.getBytes(StandardCharsets.UTF_8));
             return Base64.getEncoder().encodeToString(encrypted);
         } catch (Exception e) {
-            throw new RuntimeException("AES加密失败", e);
+            throw new BusinessException("AES加密失败", e);
         }
     }
 
@@ -48,7 +49,7 @@ public class AesUtil {
             byte[] decrypted = cipher.doFinal(Base64.getDecoder().decode(cipherText));
             return new String(decrypted, StandardCharsets.UTF_8);
         } catch (Exception e) {
-            throw new RuntimeException("AES解密失败", e);
+            throw new BusinessException("AES解密失败", e);
         }
     }
 }

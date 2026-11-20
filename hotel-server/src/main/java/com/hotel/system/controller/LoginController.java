@@ -1,4 +1,5 @@
 package com.hotel.system.controller;
+import com.hotel.system.common.BusinessException;
 
 import com.hotel.system.common.R;
 import com.hotel.system.entity.User;
@@ -39,18 +40,18 @@ public class LoginController {
                                          @RequestParam String password) {
         User user = userService.getByPhone(phone);
         if (user == null) {
-            throw new RuntimeException("账号不存在");
+            throw new BusinessException("账号不存在");
         }
         if (user.getStatus() != 1) {
-            throw new RuntimeException("账号已被禁用");
+            throw new BusinessException("账号已被禁用");
         }
         if (user.getPassword() == null
                 || user.getPasswordSet() == null
                 || user.getPasswordSet() != 1) {
-            throw new RuntimeException("请先设置密码");
+            throw new BusinessException("请先设置密码");
         }
         if (!passwordUtil.matches(password, user.getPassword())) {
-            throw new RuntimeException("密码错误");
+            throw new BusinessException("密码错误");
         }
 
         String accessToken = jwtUtil.generateAccessToken(user.getId(), user.getPhone());
@@ -68,17 +69,17 @@ public class LoginController {
     public R<Map<String, Object>> refresh(@RequestParam String refreshToken) {
         String blackKey = "blacklist:refresh_token:" + refreshToken;
         if (redisUtil.hasKey(blackKey)) {
-            throw new RuntimeException("refresh_token 已被注销");
+            throw new BusinessException("refresh_token 已被注销");
         }
 
         if (!jwtUtil.validateToken(refreshToken)) {
-            throw new RuntimeException("refresh_token 无效或已过期");
+            throw new BusinessException("refresh_token 无效或已过期");
         }
 
         Long userId = jwtUtil.getUserIdFromToken(refreshToken);
         User user = userService.getById(userId);
         if (user == null || user.getStatus() != 1) {
-            throw new RuntimeException("用户不存在或已被禁用");
+            throw new BusinessException("用户不存在或已被禁用");
         }
 
         String newAccessToken = jwtUtil.generateAccessToken(userId, user.getPhone());

@@ -1,4 +1,5 @@
 package com.hotel.system.controller;
+import com.hotel.system.common.BusinessException;
 
 import com.hotel.system.common.R;
 import com.hotel.system.service.FileStorageService;
@@ -140,27 +141,27 @@ public class FileController {
 
     private void validateFile(MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new RuntimeException("文件不能为空");
+            throw new BusinessException("文件不能为空");
         }
 
         if (file.getSize() > MAX_FILE_SIZE) {
-            throw new RuntimeException("文件大小不能超过10MB");
+            throw new BusinessException("文件大小不能超过10MB");
         }
 
         String originName = file.getOriginalFilename();
         if (originName == null || !originName.contains(".")) {
-            throw new RuntimeException("无法识别文件类型");
+            throw new BusinessException("无法识别文件类型");
         }
 
         String suffix = originName.substring(originName.lastIndexOf(".") + 1).toLowerCase();
         if (!ALLOWED_EXTENSIONS.contains(suffix)) {
-            throw new RuntimeException("不支持的文件类型: ." + suffix + "，仅允许 jpg/jpeg/png/gif/webp");
+            throw new BusinessException("不支持的文件类型: ." + suffix + "，仅允许 jpg/jpeg/png/gif/webp");
         }
 
         // 校验 Content-Type
         String contentType = file.getContentType();
         if (contentType == null || !IMAGE_MIME_TYPES.contains(contentType.toLowerCase())) {
-            throw new RuntimeException("文件MIME类型异常: " + contentType);
+            throw new BusinessException("文件MIME类型异常: " + contentType);
         }
 
         // 校验魔术数字（WebP 需要读到第 12 个字节，故缓冲区取 12）
@@ -168,10 +169,10 @@ public class FileController {
             byte[] header = new byte[12];
             int read = is.readNBytes(header, 0, header.length);
             if (!isValidImageHeader(header, read)) {
-                throw new RuntimeException("文件格式校验失败，请上传真实的图片文件");
+                throw new BusinessException("文件格式校验失败，请上传真实的图片文件");
             }
         } catch (java.io.IOException e) {
-            throw new RuntimeException("文件读取异常");
+            throw new BusinessException("文件读取异常");
         }
     }
 

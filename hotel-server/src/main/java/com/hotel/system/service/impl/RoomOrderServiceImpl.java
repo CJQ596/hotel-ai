@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -117,7 +118,7 @@ public class RoomOrderServiceImpl
         String rentType = dto.getRentType() != null ? dto.getRentType() : "日租";
 
         if (checkOut.isBefore(checkIn) || checkOut.isEqual(checkIn)) {
-            throw new RuntimeException("退房日期必须晚于入住日期");
+            throw new BusinessException("退房日期必须晚于入住日期");
         }
 
         long days = ChronoUnit.DAYS.between(checkIn, checkOut);
@@ -125,7 +126,7 @@ public class RoomOrderServiceImpl
 
         RoomType roomType = roomTypeService.getById(dto.getRoomTypeId());
         if (roomType == null || roomType.getStatus() != 1) {
-            throw new RuntimeException("房型不存在或已下架");
+            throw new BusinessException("房型不存在或已下架");
         }
 
         // 1. Redis + Lua 原子扣减库存
@@ -136,10 +137,10 @@ public class RoomOrderServiceImpl
         DefaultRedisScript<Long> script = new DefaultRedisScript<>(LUA_DEDUCT_STOCK, Long.class);
         Long result = stringRedisTemplate.execute(script, Collections.singletonList(stockKey), "1");
         if (result == null || result == -1) {
-            throw new RuntimeException("库存未初始化，请稍后重试");
+            throw new BusinessException("库存未初始化，请稍后重试");
         }
         if (result == 0) {
-            throw new RuntimeException("该房型已无可用房间");
+            throw new BusinessException("该房型已无可用房间");
         }
 
         // 2. 分配一个空闲房间
@@ -147,7 +148,7 @@ public class RoomOrderServiceImpl
         if (availableRoom == null) {
             // 回滚库存
             stringRedisTemplate.opsForValue().increment(stockKey);
-            throw new RuntimeException("该房型已无可用房间");
+            throw new BusinessException("该房型已无可用房间");
         }
 
         // 3. 计算价格（会员折扣）
@@ -194,10 +195,10 @@ public class RoomOrderServiceImpl
     public void payOrder(Long orderId) {
         RoomOrder order = getById(orderId);
         if (order == null) {
-            throw new RuntimeException("订单不存在");
+            throw new BusinessException("订单不存在");
         }
         if (!OrderStatusEnum.WAIT_PAY.getCode().equals(order.getOrderStatus())) {
-            throw new RuntimeException("当前订单状态无法支付");
+            throw new BusinessException("当前订单状态无法支付");
         }
 
         order.setOrderStatus(OrderStatusEnum.PAID_CONFIRM.getCode());
@@ -220,10 +221,10 @@ public class RoomOrderServiceImpl
     public void payOrderWithPoints(Long orderId, Integer usePoints) {
         RoomOrder order = getById(orderId);
         if (order == null) {
-            throw new RuntimeException("订单不存在");
+            throw new BusinessException("订单不存在");
         }
         if (!OrderStatusEnum.WAIT_PAY.getCode().equals(order.getOrderStatus())) {
-            throw new RuntimeException("当前订单状态无法支付");
+            throw new BusinessException("当前订单状态无法支付");
         }
 
         if (usePoints == null || usePoints <= 0) {
@@ -246,7 +247,7 @@ public class RoomOrderServiceImpl
             memberPointsService.deductPoints(order.getUserId(), usePoints,
                     "支付抵扣 " + order.getOrderNo());
         } catch (Exception e) {
-            throw new RuntimeException("积分抵扣失败：" + e.getMessage());
+            throw new BusinessException("积分抵扣失败：" + e.getMessage());
         }
 
         java.math.BigDecimal payPrice = order.getTotalPrice().subtract(pointsDiscount);
@@ -280,7 +281,7 @@ public class RoomOrderServiceImpl
     @Override
     public void cancelOrder(Long orderId) {
         RoomOrder order = getById(orderId);
-        if (order == null) throw new RuntimeException("订单不存在");
+        if (order == null) throw new BusinessException("订单不存在");
         doCancel(order);
     }
 
@@ -289,7 +290,7 @@ public class RoomOrderServiceImpl
         LambdaQueryWrapper<RoomOrder> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(RoomOrder::getOrderNo, orderNo);
         RoomOrder order = getOne(wrapper);
-        if (order == null) throw new RuntimeException("订单不存在");
+        if (order == null) throw new BusinessException("订单不存在");
         doCancel(order);
     }
 
@@ -298,7 +299,7 @@ public class RoomOrderServiceImpl
         if (OrderStatusEnum.CANCEL.getCode().equals(status)
                 || OrderStatusEnum.FINISH.getCode().equals(status)
                 || OrderStatusEnum.REFUND.getCode().equals(status)) {
-            throw new RuntimeException("当前订单状态无法取消");
+            throw new BusinessException("当前订单状态无法取消");
         }
 
         order.setOrderStatus(OrderStatusEnum.CANCEL.getCode());
@@ -329,10 +330,10 @@ public class RoomOrderServiceImpl
     @Transactional(rollbackFor = Exception.class)
     public void checkInOrder(Long orderId) {
         RoomOrder order = getById(orderId);
-        if (order == null) throw new RuntimeException("订单不存在");
+        if (order == null) throw new BusinessException("订单不存在");
         if (!OrderStatusEnum.PAID_CONFIRM.getCode().equals(order.getOrderStatus())
                 && !OrderStatusEnum.CONFIRMED.getCode().equals(order.getOrderStatus())) {
-            throw new RuntimeException("只有已支付/已确认的订单才能办理入住");
+            throw new BusinessException("只有已支付/已确认的订单才能办理入住");
         }
         order.setOrderStatus(OrderStatusEnum.CHECK_IN.getCode());
         order.setUpdateTime(LocalDateTime.now());
@@ -348,9 +349,9 @@ public class RoomOrderServiceImpl
     @Transactional(rollbackFor = Exception.class)
     public void finishOrder(Long orderId) {
         RoomOrder order = getById(orderId);
-        if (order == null) throw new RuntimeException("订单不存在");
+        if (order == null) throw new BusinessException("订单不存在");
         if (!OrderStatusEnum.CHECK_IN.getCode().equals(order.getOrderStatus())) {
-            throw new RuntimeException("只有入住中的订单才能退房完结");
+            throw new BusinessException("只有入住中的订单才能退房完结");
         }
         order.setOrderStatus(OrderStatusEnum.FINISH.getCode());
         order.setUpdateTime(LocalDateTime.now());
@@ -399,7 +400,7 @@ public class RoomOrderServiceImpl
     @Override
     public OrderDetailVO getOrderDetail(Long orderId) {
         RoomOrder order = getById(orderId);
-        if (order == null) throw new RuntimeException("订单不存在");
+        if (order == null) throw new BusinessException("订单不存在");
 
         RoomType roomType = roomTypeService.getById(order.getRoomTypeId());
         com.hotel.system.entity.Hotel hotel = null;

@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -78,7 +79,7 @@ public class RoleServiceImpl extends ServiceImpl<RoleMapper, Role> implements Ro
     public void updateRole(RoleUpdateDTO dto) {
         Role role = getById(dto.getId());
         if (role == null) {
-            throw new RuntimeException("角色不存在");
+            throw new BusinessException("角色不存在");
         }
         if (dto.getRoleName() != null) {
             role.setRoleName(dto.getRoleName());

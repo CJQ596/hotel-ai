@@ -1,4 +1,5 @@
 package com.hotel.system.controller;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hotel.system.common.R;
@@ -87,7 +88,7 @@ public class UserRoomTypeController {
     public R<RoomTypeDetailVO> detail(@PathVariable Long id) {
         RoomType type = roomTypeService.getById(id);
         if (type == null || type.getStatus() != 1) {
-            throw new RuntimeException("房型不存在或已下架");
+            throw new BusinessException("房型不存在或已下架");
         }
 
         RoomTypeDetailVO vo = new RoomTypeDetailVO();

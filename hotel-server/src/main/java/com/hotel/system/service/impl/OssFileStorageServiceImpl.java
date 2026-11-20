@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.aliyun.oss.OSS;
 import com.hotel.system.config.OssConfig;
@@ -35,7 +36,7 @@ public class OssFileStorageServiceImpl implements FileStorageService {
         try (InputStream is = file.getInputStream()) {
             ossClient.putObject(ossConfig.getBucketName(), objectKey, is);
         } catch (IOException e) {
-            throw new RuntimeException("文件上传失败: " + e.getMessage());
+            throw new BusinessException("文件上传失败: " + e.getMessage());
         }
 
         return getAccessUrl(objectKey);
@@ -44,10 +45,10 @@ public class OssFileStorageServiceImpl implements FileStorageService {
     @Override
     public List<String> uploadBatch(List<MultipartFile> files, String module) {
         if (files == null || files.isEmpty()) {
-            throw new RuntimeException("上传文件列表不能为空");
+            throw new BusinessException("上传文件列表不能为空");
         }
         if (files.size() > 5) {
-            throw new RuntimeException("单次最多上传5个文件");
+            throw new BusinessException("单次最多上传5个文件");
         }
 
         List<String> urls = new ArrayList<>();
@@ -61,7 +62,7 @@ public class OssFileStorageServiceImpl implements FileStorageService {
     public void delete(String fileUrl) {
         String objectKey = parseObjectKey(fileUrl);
         if (objectKey == null || objectKey.isEmpty()) {
-            throw new RuntimeException("无法解析文件路径");
+            throw new BusinessException("无法解析文件路径");
         }
         ossClient.deleteObject(ossConfig.getBucketName(), objectKey);
     }

@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -41,14 +42,14 @@ public class UserIdentityServiceImpl
 
         if (existing != null
                 && IdentityVerifyStatus.VERIFIED.getCode().equals(existing.getVerifyStatus())) {
-            throw new RuntimeException("您已完成实名认证，无需重复提交");
+            throw new BusinessException("您已完成实名认证，无需重复提交");
         }
 
         String encryptedIdCard;
         try {
             encryptedIdCard = aesUtil.encrypt(idCardNo);
         } catch (Exception e) {
-            throw new RuntimeException("证件信息加密失败，请稍后重试");
+            throw new BusinessException("证件信息加密失败，请稍后重试");
         }
 
         UserIdentity identity = (existing != null) ? existing : new UserIdentity();
@@ -66,12 +67,12 @@ public class UserIdentityServiceImpl
             this.saveOrUpdate(identity);
         } catch (DuplicateKeyException e) {
             if (e.getMessage().contains("uk_user_id")) {
-                throw new RuntimeException("您已提交过实名信息，请勿重复操作");
+                throw new BusinessException("您已提交过实名信息，请勿重复操作");
             }
             if (e.getMessage().contains("uk_id_card_no")) {
-                throw new RuntimeException("该证件号已被其他用户绑定");
+                throw new BusinessException("该证件号已被其他用户绑定");
             }
-            throw new RuntimeException("实名信息提交失败，可能存在重复记录");
+            throw new BusinessException("实名信息提交失败，可能存在重复记录");
         }
     }
 
@@ -110,7 +111,7 @@ public class UserIdentityServiceImpl
 
         if (identity == null
                 || !IdentityVerifyStatus.VERIFIED.getCode().equals(identity.getVerifyStatus())) {
-            throw new RuntimeException("预订高星级房型需要先完成实名认证");
+            throw new BusinessException("预订高星级房型需要先完成实名认证");
         }
     }
 
@@ -166,10 +167,10 @@ public class UserIdentityServiceImpl
     public void approveIdentity(Long id) {
         UserIdentity identity = this.getById(id);
         if (identity == null) {
-            throw new RuntimeException("认证记录不存在");
+            throw new BusinessException("认证记录不存在");
         }
         if (!IdentityVerifyStatus.REVIEWING.getCode().equals(identity.getVerifyStatus())) {
-            throw new RuntimeException("只能审核状态为'审核中'的记录");
+            throw new BusinessException("只能审核状态为'审核中'的记录");
         }
         identity.setVerifyStatus(IdentityVerifyStatus.VERIFIED.getCode());
         identity.setVerifyTime(LocalDateTime.now());
@@ -181,10 +182,10 @@ public class UserIdentityServiceImpl
     public void rejectIdentity(Long id) {
         UserIdentity identity = this.getById(id);
         if (identity == null) {
-            throw new RuntimeException("认证记录不存在");
+            throw new BusinessException("认证记录不存在");
         }
         if (!IdentityVerifyStatus.REVIEWING.getCode().equals(identity.getVerifyStatus())) {
-            throw new RuntimeException("只能审核状态为'审核中'的记录");
+            throw new BusinessException("只能审核状态为'审核中'的记录");
         }
         identity.setVerifyStatus(IdentityVerifyStatus.UNVERIFIED.getCode());
         identity.setUpdateTime(LocalDateTime.now());

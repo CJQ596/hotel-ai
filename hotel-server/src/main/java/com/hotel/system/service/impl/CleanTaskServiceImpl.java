@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
@@ -51,10 +52,10 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
     public CleanTaskVO createTask(CleanTaskCreateDTO dto) {
         Room room = roomService.getById(dto.getRoomId());
         if (room == null) {
-            throw new RuntimeException("房间不存在");
+            throw new BusinessException("房间不存在");
         }
         if (RoomStatusEnum.OCCUPIED.getCode().equals(room.getStatus())) {
-            throw new RuntimeException("该房间正在入住中，无法创建清扫任务");
+            throw new BusinessException("该房间正在入住中，无法创建清扫任务");
         }
 
         CleanTask task = new CleanTask();
@@ -72,17 +73,17 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
     public void assignTask(CleanTaskAssignDTO dto) {
         CleanTask task = getById(dto.getTaskId());
         if (task == null) {
-            throw new RuntimeException("任务不存在");
+            throw new BusinessException("任务不存在");
         }
 
         CleanStatusEnum current = CleanStatusEnum.fromCode(task.getStatus());
         if (!current.canTransitTo(CleanStatusEnum.ASSIGNED.getCode())) {
-            throw new RuntimeException("当前状态[" + current.getDesc() + "]不允许分配");
+            throw new BusinessException("当前状态[" + current.getDesc() + "]不允许分配");
         }
 
         User cleaner = userService.getById(dto.getCleanerId());
         if (cleaner == null) {
-            throw new RuntimeException("保洁员不存在");
+            throw new BusinessException("保洁员不存在");
         }
 
         UpdateWrapper<CleanTask> uw = new UpdateWrapper<>();
@@ -92,7 +93,7 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
         uw.set("cleaner_id", dto.getCleanerId());
         uw.set("assign_time", LocalDateTime.now());
         if (!update(uw)) {
-            throw new RuntimeException("任务状态已变更，请刷新后重试");
+            throw new BusinessException("任务状态已变更，请刷新后重试");
         }
     }
 
@@ -131,17 +132,17 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
         try {
             CleanTask task = getById(taskId);
             if (task == null) {
-                throw new RuntimeException("任务不存在");
+                throw new BusinessException("任务不存在");
             }
 
             Long currentUserId = UserContext.getUserId();
             if (!currentUserId.equals(task.getCleanerId())) {
-                throw new RuntimeException("只能接单自己的任务");
+                throw new BusinessException("只能接单自己的任务");
             }
 
             CleanStatusEnum current = CleanStatusEnum.fromCode(task.getStatus());
             if (!current.canTransitTo(CleanStatusEnum.IN_PROGRESS.getCode())) {
-                throw new RuntimeException("当前状态[" + current.getDesc() + "]不允许接单");
+                throw new BusinessException("当前状态[" + current.getDesc() + "]不允许接单");
             }
 
             UpdateWrapper<CleanTask> uw = new UpdateWrapper<>();
@@ -150,7 +151,7 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
             uw.set("status", CleanStatusEnum.IN_PROGRESS.getCode());
             uw.set("start_time", LocalDateTime.now());
             if (!update(uw)) {
-                throw new RuntimeException("任务状态已变更，请刷新后重试");
+                throw new BusinessException("任务状态已变更，请刷新后重试");
             }
 
             Room room = roomService.getById(task.getRoomId());
@@ -170,17 +171,17 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
         try {
             CleanTask task = getById(taskId);
             if (task == null) {
-                throw new RuntimeException("任务不存在");
+                throw new BusinessException("任务不存在");
             }
 
             Long currentUserId = UserContext.getUserId();
             if (!currentUserId.equals(task.getCleanerId())) {
-                throw new RuntimeException("只能完成自己的任务");
+                throw new BusinessException("只能完成自己的任务");
             }
 
             CleanStatusEnum current = CleanStatusEnum.fromCode(task.getStatus());
             if (!current.canTransitTo(CleanStatusEnum.FINISHED.getCode())) {
-                throw new RuntimeException("当前状态[" + current.getDesc() + "]不允许完成");
+                throw new BusinessException("当前状态[" + current.getDesc() + "]不允许完成");
             }
 
             UpdateWrapper<CleanTask> uw = new UpdateWrapper<>();
@@ -189,7 +190,7 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
             uw.set("status", CleanStatusEnum.FINISHED.getCode());
             uw.set("finish_time", LocalDateTime.now());
             if (!update(uw)) {
-                throw new RuntimeException("任务状态已变更，请刷新后重试");
+                throw new BusinessException("任务状态已变更，请刷新后重试");
             }
 
             Room room = roomService.getById(task.getRoomId());
@@ -209,17 +210,17 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
         try {
             CleanTask task = getById(dto.getTaskId());
             if (task == null) {
-                throw new RuntimeException("任务不存在");
+                throw new BusinessException("任务不存在");
             }
 
             Long currentUserId = UserContext.getUserId();
             if (!currentUserId.equals(task.getCleanerId())) {
-                throw new RuntimeException("只能上报自己的任务异常");
+                throw new BusinessException("只能上报自己的任务异常");
             }
 
             CleanStatusEnum current = CleanStatusEnum.fromCode(task.getStatus());
             if (!current.canTransitTo(CleanStatusEnum.ERROR.getCode())) {
-                throw new RuntimeException("当前状态[" + current.getDesc() + "]不允许上报异常");
+                throw new BusinessException("当前状态[" + current.getDesc() + "]不允许上报异常");
             }
 
             UpdateWrapper<CleanTask> uw = new UpdateWrapper<>();
@@ -228,7 +229,7 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
             uw.set("status", CleanStatusEnum.ERROR.getCode());
             uw.set("error_desc", dto.getErrorDesc());
             if (!update(uw)) {
-                throw new RuntimeException("任务状态已变更，请刷新后重试");
+                throw new BusinessException("任务状态已变更，请刷新后重试");
             }
         } finally {
             lockUtil.unlock(lock);
@@ -240,17 +241,17 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
     public void reassignTask(CleanTaskAssignDTO dto) {
         CleanTask task = getById(dto.getTaskId());
         if (task == null) {
-            throw new RuntimeException("任务不存在");
+            throw new BusinessException("任务不存在");
         }
 
         CleanStatusEnum current = CleanStatusEnum.fromCode(task.getStatus());
         if (!current.canTransitTo(CleanStatusEnum.ASSIGNED.getCode())) {
-            throw new RuntimeException("当前状态[" + current.getDesc() + "]不允许重新分配");
+            throw new BusinessException("当前状态[" + current.getDesc() + "]不允许重新分配");
         }
 
         User cleaner = userService.getById(dto.getCleanerId());
         if (cleaner == null) {
-            throw new RuntimeException("保洁员不存在");
+            throw new BusinessException("保洁员不存在");
         }
 
         UpdateWrapper<CleanTask> uw = new UpdateWrapper<>();
@@ -261,7 +262,7 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
         uw.set("assign_time", LocalDateTime.now());
         uw.set("error_desc", null);
         if (!update(uw)) {
-            throw new RuntimeException("任务状态已变更，请刷新后重试");
+            throw new BusinessException("任务状态已变更，请刷新后重试");
         }
     }
 

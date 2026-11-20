@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -110,10 +111,10 @@ public class MemberPointsServiceImpl implements MemberPointsService {
         Long result = stringRedisTemplate.execute(script, Collections.singletonList(pointsKey), String.valueOf(points));
 
         if (result == null || result == -1) {
-            throw new RuntimeException("积分未初始化，请稍后重试");
+            throw new BusinessException("积分未初始化，请稍后重试");
         }
         if (result == 0) {
-            throw new RuntimeException("可用积分不足");
+            throw new BusinessException("可用积分不足");
         }
 
         try {
@@ -134,7 +135,7 @@ public class MemberPointsServiceImpl implements MemberPointsService {
         } catch (Exception e) {
             stringRedisTemplate.opsForValue().increment(pointsKey, points);
             log.error("积分抵扣DB写入失败，已回补Redis: userId={}, points={}", userId, points, e);
-            throw new RuntimeException("积分抵扣失败，已退还积分");
+            throw new BusinessException("积分抵扣失败，已退还积分");
         }
     }
 
@@ -178,7 +179,7 @@ public class MemberPointsServiceImpl implements MemberPointsService {
     @Transactional(rollbackFor = Exception.class)
     public void exchangeCoupon(Long userId, int points, int couponType) {
         if (points < POINTS_PER_YUAN) {
-            throw new RuntimeException("至少需要" + POINTS_PER_YUAN + "积分才能兑换");
+            throw new BusinessException("至少需要" + POINTS_PER_YUAN + "积分才能兑换");
         }
 
         String lockKey = LOCK_KEY_PREFIX + "exchange:" + userId;
@@ -186,7 +187,7 @@ public class MemberPointsServiceImpl implements MemberPointsService {
         try {
             UserMember member = getOrCreateMember(userId);
             if (member.getPoints() < points) {
-                throw new RuntimeException("可用积分不足");
+                throw new BusinessException("可用积分不足");
             }
 
             member.setPoints(member.getPoints() - points);

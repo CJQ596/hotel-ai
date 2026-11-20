@@ -15,6 +15,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(com.hotel.system.common.BusinessException.class)
+    public R<Void> handleBusiness(com.hotel.system.common.BusinessException e) {
+        log.warn("业务异常：code={}, message={}", e.getCode(), e.getMessage());
+        return R.error(e.getCode(), e.getMessage());
+    }
+
     @ExceptionHandler(Exception.class)
     public R<Void> handleException(Exception e) {
         log.error("系统全局异常：{}", e.getMessage(), e);

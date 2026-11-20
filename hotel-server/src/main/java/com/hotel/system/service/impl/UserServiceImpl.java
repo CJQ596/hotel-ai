@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -25,7 +26,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         // TODO
         // 1. 验证码校验(这里默认123456，后面接入Redis再改成真实的)
         if (!"123456".equals(code)){
-            throw new RuntimeException("验证码错误");
+            throw new BusinessException("验证码错误");
         }
 
         //2.根据手机号查询用户

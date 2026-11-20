@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -120,10 +121,10 @@ public class CollectServiceImpl extends ServiceImpl<CollectMapper, Collect>
         Long userId = UserContext.getUserId();
         Collect collect = getById(collectId);
         if (collect == null) {
-            throw new RuntimeException("收藏记录不存在");
+            throw new BusinessException("收藏记录不存在");
         }
         if (!collect.getUserId().equals(userId)) {
-            throw new RuntimeException("无权操作该收藏");
+            throw new BusinessException("无权操作该收藏");
         }
         collect.setTag(tagName);
         updateById(collect);
@@ -139,7 +140,7 @@ public class CollectServiceImpl extends ServiceImpl<CollectMapper, Collect>
 
         for (Collect c : collects) {
             if (!c.getUserId().equals(userId)) {
-                throw new RuntimeException("无权操作他人收藏");
+                throw new BusinessException("无权操作他人收藏");
             }
         }
 
@@ -160,7 +161,7 @@ public class CollectServiceImpl extends ServiceImpl<CollectMapper, Collect>
 
         for (Collect c : collects) {
             if (!c.getUserId().equals(userId)) {
-                throw new RuntimeException("无权操作他人收藏");
+                throw new BusinessException("无权操作他人收藏");
             }
             c.setTag(tagName);
         }
@@ -176,7 +177,7 @@ public class CollectServiceImpl extends ServiceImpl<CollectMapper, Collect>
                         .eq(CollectTag::getUserId, userId)
                         .eq(CollectTag::getTagName, tagName));
         if (existing != null) {
-            throw new RuntimeException("标签已存在");
+            throw new BusinessException("标签已存在");
         }
         CollectTag tag = new CollectTag();
         tag.setUserId(userId);

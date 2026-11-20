@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -33,12 +34,12 @@ public class HotelCustomerServiceImpl extends ServiceImpl<HotelCustomerMapper, H
         // 身份证格式校验
         String idCard = customer.getCustomerIdCard();
         if (!ValidateUtil.isIdCardValid(idCard)) {
-            throw new RuntimeException("身份证号格式不合法，请输入18位有效身份证号");
+            throw new BusinessException("身份证号格式不合法，请输入18位有效身份证号");
         }
 
         String phone = customer.getCustomerPhone();
         if (!ValidateUtil.isPhoneValid(phone)) {
-            throw new RuntimeException("手机号格式不合法");
+            throw new BusinessException("手机号格式不合法");
         }
 
         String roomNum = customer.getRoomNum();
@@ -46,7 +47,7 @@ public class HotelCustomerServiceImpl extends ServiceImpl<HotelCustomerMapper, H
         // 1. 校验当前房间是否已有在住顾客
         HotelCustomer liveCustomer = getCurrentLiveCustomerByRoom(roomNum);
         if (liveCustomer != null) {
-            throw new RuntimeException("该房间已有顾客在住，无法重复办理入住");
+            throw new BusinessException("该房间已有顾客在住，无法重复办理入住");
         }
 
         // 2. 设置默认在住状态、入住时间
@@ -63,12 +64,12 @@ public class HotelCustomerServiceImpl extends ServiceImpl<HotelCustomerMapper, H
     public void checkOut(Long id) {
         HotelCustomer customer = getById(id);
         if (customer == null) {
-            throw new RuntimeException("顾客入住记录不存在");
+            throw new BusinessException("顾客入住记录不存在");
         }
 
         // 仅在住状态可退房
         if (!CustomerCheckInStatus.CHECK_IN.getCode().equals(customer.getStatus())) {
-            throw new RuntimeException("当前状态非在住，无法办理退房");
+            throw new BusinessException("当前状态非在住，无法办理退房");
         }
 
         // 设置退房时间、状态

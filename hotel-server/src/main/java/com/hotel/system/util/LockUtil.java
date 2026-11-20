@@ -1,4 +1,5 @@
 package com.hotel.system.util;
+import com.hotel.system.common.BusinessException;
 
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
@@ -48,11 +49,11 @@ public class LockUtil {
                 log.debug("获取锁成功: {}", fullKey);
             } else {
                 log.warn("获取锁超时: {}", fullKey);
-                throw new RuntimeException("系统繁忙，请稍后重试");
+                throw new BusinessException("系统繁忙，请稍后重试");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RuntimeException("获取锁被中断: " + fullKey, e);
+            throw new BusinessException("获取锁被中断: " + fullKey, e);
         }
         return lock;
     }

@@ -1,4 +1,5 @@
 package com.hotel.system.service.impl;
+import com.hotel.system.common.BusinessException;
 
 import com.hotel.system.service.FileStorageService;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,7 +44,7 @@ public class LocalFileStorageServiceImpl implements FileStorageService {
             Files.createDirectories(targetPath.getParent());
             Files.copy(file.getInputStream(), targetPath);
         } catch (IOException e) {
-            throw new RuntimeException("本地文件写入失败: " + e.getMessage());
+            throw new BusinessException("本地文件写入失败: " + e.getMessage());
         }
 
         return getAccessUrl(relativePath);
@@ -52,10 +53,10 @@ public class LocalFileStorageServiceImpl implements FileStorageService {
     @Override
     public List<String> uploadBatch(List<MultipartFile> files, String module) {
         if (files == null || files.isEmpty()) {
-            throw new RuntimeException("上传文件列表不能为空");
+            throw new BusinessException("上传文件列表不能为空");
         }
         if (files.size() > 5) {
-            throw new RuntimeException("单次最多上传5个文件");
+            throw new BusinessException("单次最多上传5个文件");
         }
 
         List<String> urls = new ArrayList<>();
@@ -69,12 +70,12 @@ public class LocalFileStorageServiceImpl implements FileStorageService {
     public void delete(String fileUrl) {
         String relativePath = parseRelativePath(fileUrl);
         if (relativePath == null) {
-            throw new RuntimeException("无法解析文件路径");
+            throw new BusinessException("无法解析文件路径");
         }
         try {
             Files.deleteIfExists(safeResolve(relativePath));
         } catch (IOException e) {
-            throw new RuntimeException("文件删除失败: " + e.getMessage());
+            throw new BusinessException("文件删除失败: " + e.getMessage());
         }
     }
 
@@ -98,7 +99,7 @@ public class LocalFileStorageServiceImpl implements FileStorageService {
         Path base = Paths.get(localPath).toAbsolutePath().normalize();
         Path resolved = base.resolve(relativePath).normalize();
         if (!resolved.startsWith(base)) {
-            throw new RuntimeException("非法的文件路径");
+            throw new BusinessException("非法的文件路径");
         }
         return resolved;
     }
