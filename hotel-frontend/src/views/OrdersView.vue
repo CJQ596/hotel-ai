@@ -1,0 +1,217 @@
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { cancelOrder, getMyOrders, getOrderDetail, payOrder } from '@/api/order'
+import type { OrderDetailVO, OrderVO } from '@/types'
+import { formatMoney, orderStatusLabel, orderStatusType } from '@/utils/format'
+
+const tabs = [
+  { label: '全部', value: 'all' },
+  { label: '待支付', value: '1' },
+  { label: '已支付待确认', value: '2' },
+  { label: '入住中', value: '4' },
+  { label: '已完成', value: '5' },
+  { label: '已取消', value: '6' }
+]
+
+const activeTab = ref('all')
+const pageNum = ref(1)
+const pageSize = ref(10)
+const total = ref(0)
+const orders = ref<OrderVO[]>([])
+const loading = ref(false)
+const actingId = ref<number | null>(null)
+
+const detailVisible = ref(false)
+const detailLoading = ref(false)
+const detail = ref<OrderDetailVO | null>(null)
+
+async function load() {
+  loading.value = true
+  try {
+    const status = activeTab.value === 'all' ? undefined : Number(activeTab.value)
+    const page = await getMyOrders({
+      pageNum: pageNum.value,
+      pageSize: pageSize.value,
+      orderStatus: status
+    })
+    orders.value = page.records
+    total.value = page.total
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(activeTab, () => {
+  pageNum.value = 1
+  load()
+})
+watch(pageNum, load)
+
+onMounted(load)
+
+async function handlePay(order: OrderVO) {
+  try {
+    await ElMessageBox.confirm(`确认支付订单 ${order.orderNo}？`, '模拟支付', {
+      type: 'warning',
+      confirmButtonText: '确认支付',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+  actingId.value = order.id
+  try {
+    await payOrder(order.id)
+    ElMessage.success('支付成功')
+    await load()
+  } finally {
+    actingId.value = null
+  }
+}
+
+async function handleCancel(order: OrderVO) {
+  try {
+    await ElMessageBox.confirm(`确认取消订单 ${order.orderNo}？`, '取消订单', {
+      type: 'warning',
+      confirmButtonText: '取消订单',
+      cancelButtonText: '返回'
+    })
+  } catch {
+    return
+  }
+  actingId.value = order.id
+  try {
+    await cancelOrder(order.id)
+    ElMessage.success('订单已取消')
+    await load()
+  } finally {
+    actingId.value = null
+  }
+}
+
+async function openDetail(order: OrderVO) {
+  detailVisible.value = true
+  detailLoading.value = true
+  detail.value = null
+  try {
+    detail.value = await getOrderDetail(order.id)
+  } finally {
+    detailLoading.value = false
+  }
+}
+</script>
+
+<template>
+  <div>
+    <h2 class="page-title">我的订单</h2>
+
+    <el-tabs v-model="activeTab" class="order-tabs">
+      <el-tab-pane v-for="tab in tabs" :key="tab.value" :label="tab.label" :name="tab.value" />
+    </el-tabs>
+
+    <el-table v-loading="loading" :data="orders" stripe class="order-table" empty-text="暂无订单">
+      <el-table-column prop="orderNo" label="订单号" min-width="190" />
+      <el-table-column label="房型" min-width="130">
+        <template #default="{ row }">{{ row.typeName || `房型 ${row.roomTypeId}` }}</template>
+      </el-table-column>
+      <el-table-column label="日期" min-width="190">
+        <template #default="{ row }">{{ row.checkIn }} ~ {{ row.checkOut }}</template>
+      </el-table-column>
+      <el-table-column prop="days" label="间夜" width="70" align="center" />
+      <el-table-column label="金额" width="110">
+        <template #default="{ row }">
+          <span class="price">{{ formatMoney(row.payPrice ?? row.totalPrice) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="130">
+        <template #default="{ row }">
+          <el-tag :type="orderStatusType(row.orderStatus)" size="small">
+            {{ orderStatusLabel(row.orderStatus) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="createTime" label="下单时间" min-width="170" />
+      <el-table-column label="操作" width="220" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+          <el-button
+            v-if="row.orderStatus === 1"
+            link
+            type="success"
+            :loading="actingId === row.id"
+            @click="handlePay(row)"
+          >
+            支付
+          </el-button>
+          <el-button
+            v-if="row.orderStatus === 1"
+            link
+            type="danger"
+            :loading="actingId === row.id"
+            @click="handleCancel(row)"
+          >
+            取消
+          </el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <div class="pager">
+      <el-pagination
+        v-model:current-page="pageNum"
+        :page-size="pageSize"
+        :total="total"
+        layout="total, prev, pager, next"
+        background
+      />
+    </div>
+
+    <el-drawer v-model="detailVisible" title="订单详情" size="420px">
+      <div v-loading="detailLoading" class="detail-body">
+        <el-descriptions v-if="detail" :column="1" border>
+          <el-descriptions-item label="订单号">{{ detail.orderNo }}</el-descriptions-item>
+          <el-descriptions-item label="状态">
+            <el-tag :type="orderStatusType(detail.orderStatus)" size="small">
+              {{ orderStatusLabel(detail.orderStatus) }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="酒店">{{ detail.hotelName || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="房型">{{ detail.typeName || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="房间">{{ detail.roomNum || '支付后分配' }}</el-descriptions-item>
+          <el-descriptions-item label="日期">
+            {{ detail.checkIn }} ~ {{ detail.checkOut }}（{{ detail.days }} 晚）
+          </el-descriptions-item>
+          <el-descriptions-item label="总价">{{ formatMoney(detail.totalPrice) }}</el-descriptions-item>
+          <el-descriptions-item label="实付">{{ formatMoney(detail.payPrice) }}</el-descriptions-item>
+          <el-descriptions-item label="支付方式">{{ detail.payType || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="支付流水">{{ detail.transactionId || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="下单时间">{{ detail.createTime || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="入住人">{{ detail.customerName || '-' }}</el-descriptions-item>
+        </el-descriptions>
+        <el-empty v-else-if="!detailLoading" description="未获取到订单详情" />
+      </div>
+    </el-drawer>
+  </div>
+</template>
+
+<style scoped>
+.order-tabs {
+  margin-bottom: 8px;
+}
+
+.order-table {
+  background: #fff;
+  border-radius: 12px;
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.detail-body {
+  min-height: 120px;
+}
+</style>
