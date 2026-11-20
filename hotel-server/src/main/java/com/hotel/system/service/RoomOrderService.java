@@ -13,9 +13,15 @@ public interface RoomOrderService extends IService<RoomOrder> {
 
     void payOrder(Long orderId);
 
+    void payOrder(Long orderId, Long userId);
+
     void payOrderWithPoints(Long orderId, Integer usePoints);
 
+    void payOrderWithPoints(Long orderId, Long userId, Integer usePoints);
+
     void cancelOrder(Long orderId);
+
+    void cancelOrder(Long orderId, Long userId);
 
     void cancelOrder(String orderNo);
 
@@ -28,6 +34,8 @@ public interface RoomOrderService extends IService<RoomOrder> {
     Page<OrderVO> pageAllOrders(int pageNum, int pageSize, Integer orderStatus, String orderNo);
 
     OrderDetailVO getOrderDetail(Long orderId);
+
+    OrderDetailVO getOrderDetail(Long orderId, Long userId);
 
     void initRoomStock(Long roomTypeId);
 

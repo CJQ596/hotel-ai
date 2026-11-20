@@ -294,6 +294,40 @@ public class RoomOrderServiceImpl
         doCancel(order);
     }
 
+    // ==================== 用户侧（带归属校验） ====================
+
+    @Override
+    public OrderDetailVO getOrderDetail(Long orderId, Long userId) {
+        requireOwnedOrder(orderId, userId);
+        return getOrderDetail(orderId);
+    }
+
+    @Override
+    public void payOrder(Long orderId, Long userId) {
+        requireOwnedOrder(orderId, userId);
+        payOrder(orderId);
+    }
+
+    @Override
+    public void payOrderWithPoints(Long orderId, Long userId, Integer usePoints) {
+        requireOwnedOrder(orderId, userId);
+        payOrderWithPoints(orderId, usePoints);
+    }
+
+    @Override
+    public void cancelOrder(Long orderId, Long userId) {
+        RoomOrder order = requireOwnedOrder(orderId, userId);
+        doCancel(order);
+    }
+
+    private RoomOrder requireOwnedOrder(Long orderId, Long userId) {
+        RoomOrder order = getById(orderId);
+        if (order == null || !order.getUserId().equals(userId)) {
+            throw new BusinessException(404, "订单不存在");
+        }
+        return order;
+    }
+
     private void doCancel(RoomOrder order) {
         Integer status = order.getOrderStatus();
         if (OrderStatusEnum.CANCEL.getCode().equals(status)

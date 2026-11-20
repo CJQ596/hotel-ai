@@ -44,21 +44,21 @@ public class UserOrderController {
     @Operation(summary = "订单详情")
     @GetMapping("/detail/{id}")
     public R<OrderDetailVO> detail(@PathVariable Long id) {
-        OrderDetailVO vo = roomOrderService.getOrderDetail(id);
+        OrderDetailVO vo = roomOrderService.getOrderDetail(id, UserContext.getUserId());
         return R.success(vo);
     }
 
     @Operation(summary = "取消订单")
     @PostMapping("/cancel/{id}")
     public R<Void> cancel(@PathVariable Long id) {
-        roomOrderService.cancelOrder(id);
+        roomOrderService.cancelOrder(id, UserContext.getUserId());
         return R.success();
     }
 
     @Operation(summary = "模拟支付")
     @PostMapping("/pay/{id}")
     public R<Void> pay(@PathVariable Long id) {
-        roomOrderService.payOrder(id);
+        roomOrderService.payOrder(id, UserContext.getUserId());
         return R.success();
     }
 
@@ -66,7 +66,7 @@ public class UserOrderController {
     @PostMapping("/pay/{id}/points")
     public R<Void> payWithPoints(@PathVariable Long id,
                                   @RequestBody PointsDeductDTO dto) {
-        roomOrderService.payOrderWithPoints(id, dto.getUsePoints());
+        roomOrderService.payOrderWithPoints(id, UserContext.getUserId(), dto.getUsePoints());
         return R.success();
     }
 }
