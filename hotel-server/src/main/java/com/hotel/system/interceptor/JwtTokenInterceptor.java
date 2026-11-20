@@ -3,6 +3,7 @@ package com.hotel.system.interceptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hotel.system.common.R;
 import com.hotel.system.util.JwtUtil;
+import com.hotel.system.util.RedisUtil;
 import com.hotel.system.util.UserContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -16,11 +17,18 @@ public class JwtTokenInterceptor implements HandlerInterceptor {
     @Autowired
     private JwtUtil jwtUtil;
 
+    @Autowired
+    private RedisUtil redisUtil;
+
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response,
                              Object handler) throws Exception {
+
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            return true;
+        }
 
         String requestUri = request.getRequestURI();
         if (requestUri.contains("/api/login")
@@ -42,6 +50,11 @@ public class JwtTokenInterceptor implements HandlerInterceptor {
 
         if (!jwtUtil.validateToken(accessToken)) {
             writeJson(response, 40101, "登录已过期，请刷新令牌");
+            return false;
+        }
+
+        if (redisUtil.hasKey("blacklist:access_token:" + accessToken)) {
+            writeJson(response, 40101, "登录已失效，请重新登录");
             return false;
         }
 
