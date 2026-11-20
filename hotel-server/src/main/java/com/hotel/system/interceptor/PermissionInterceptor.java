@@ -3,7 +3,6 @@ package com.hotel.system.interceptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hotel.system.annotation.RequiresPerm;
 import com.hotel.system.common.R;
-import com.hotel.system.enums.UserRoleEnum;
 import com.hotel.system.service.RoleService;
 import com.hotel.system.util.UserContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,16 +37,10 @@ public class PermissionInterceptor implements HandlerInterceptor {
 
         String requiredPerm = annotation.value();
         Long userId = UserContext.getUserId();
-        Integer role = UserContext.getRole();
 
         if (userId == null) {
             writeJson(response, 401, "未登录");
             return false;
-        }
-
-        // 超级管理员直接放行
-        if (role != null && role.equals(UserRoleEnum.ADMIN.getCode())) {
-            return true;
         }
 
         // 查询用户权限集合
@@ -56,8 +49,8 @@ public class PermissionInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        log.warn("权限拒绝: userId={}, role={}, requiredPerm={}, userPerms={}",
-                userId, role, requiredPerm, userPerms);
+        log.warn("权限拒绝: userId={}, requiredPerm={}, userPerms={}",
+                userId, requiredPerm, userPerms);
         writeJson(response, 403, "无操作权限");
         return false;
     }

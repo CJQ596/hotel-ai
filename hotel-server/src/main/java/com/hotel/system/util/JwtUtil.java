@@ -29,16 +29,9 @@ public class JwtUtil {
     }
 
     public String generateAccessToken(Long userId, String phone) {
-        return generateAccessToken(userId, phone, null);
-    }
-
-    public String generateAccessToken(Long userId, String phone, Integer role) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("userId", userId);
         claims.put("phone", phone);
-        if (role != null) {
-            claims.put("role", role);
-        }
         claims.put("type", "access");
         return buildToken(claims, accessTokenExpire);
     }
@@ -73,10 +66,6 @@ public class JwtUtil {
 
     public String getPhoneFromToken(String token) {
         return parseToken(token).get("phone", String.class);
-    }
-
-    public Integer getRoleFromToken(String token) {
-        return parseToken(token).get("role", Integer.class);
     }
 
     public boolean validateToken(String token) {

@@ -53,7 +53,7 @@ public class LoginController {
             throw new RuntimeException("密码错误");
         }
 
-        String accessToken = jwtUtil.generateAccessToken(user.getId(), user.getPhone(), user.getRole());
+        String accessToken = jwtUtil.generateAccessToken(user.getId(), user.getPhone());
         String refreshToken = jwtUtil.generateRefreshToken(user.getId());
 
         Map<String, Object> data = new HashMap<>();
@@ -81,7 +81,7 @@ public class LoginController {
             throw new RuntimeException("用户不存在或已被禁用");
         }
 
-        String newAccessToken = jwtUtil.generateAccessToken(userId, user.getPhone(), user.getRole());
+        String newAccessToken = jwtUtil.generateAccessToken(userId, user.getPhone());
         String newRefreshToken = jwtUtil.generateRefreshToken(userId);
 
         long remainingMs = jwtUtil.getTokenRemainingMillis(refreshToken);

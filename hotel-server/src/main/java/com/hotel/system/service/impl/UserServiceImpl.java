@@ -39,7 +39,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             user.setPhone(phone);
             user.setUsername("用户" + phone.substring(7));
             user.setStatus(1);
-            user.setRole(1);
             user.setIsDeleted(0);
             this.save(user);
         }

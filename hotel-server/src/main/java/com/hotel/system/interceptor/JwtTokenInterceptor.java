@@ -47,10 +47,8 @@ public class JwtTokenInterceptor implements HandlerInterceptor {
 
         Long userId = jwtUtil.getUserIdFromToken(accessToken);
         String phone = jwtUtil.getPhoneFromToken(accessToken);
-        Integer role = jwtUtil.getRoleFromToken(accessToken);
         UserContext.setUserId(userId);
         UserContext.setPhone(phone);
-        UserContext.setRole(role);
 
         return true;
     }

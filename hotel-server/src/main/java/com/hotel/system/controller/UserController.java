@@ -37,7 +37,7 @@ public class UserController {
         User user = userService.login(phone, code);
 
         //2. 生成双Token
-        String accessToken = jwtUtil.generateAccessToken(user.getId(), user.getPhone(), user.getRole());
+        String accessToken = jwtUtil.generateAccessToken(user.getId(), user.getPhone());
         String refreshToken = jwtUtil.generateRefreshToken(user.getId());
 
         //3. 返回token + 用户信息
