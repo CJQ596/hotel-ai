@@ -2,6 +2,7 @@ package com.hotel.system.service.impl;
 import com.hotel.system.common.BusinessException;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hotel.system.dto.OrderCreateDTO;
@@ -193,56 +194,77 @@ public class RoomOrderServiceImpl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void payOrder(Long orderId) {
+        doPay(orderId, null);
+    }
+
+    private void doPay(Long orderId, Long userId) {
         RoomOrder order = getById(orderId);
         if (order == null) {
-            throw new BusinessException("订单不存在");
-        }
-        if (!OrderStatusEnum.WAIT_PAY.getCode().equals(order.getOrderStatus())) {
-            throw new BusinessException("当前订单状态无法支付");
+            throw new BusinessException(404, "订单不存在");
         }
 
-        order.setOrderStatus(OrderStatusEnum.PAID_CONFIRM.getCode());
-        order.setPayStatus(PayStatusEnum.PAID.getCode());
-        order.setPayPrice(order.getTotalPrice());
-        order.setPayTime(LocalDateTime.now());
-        order.setUpdateTime(LocalDateTime.now());
-        updateById(order);
+        if (!markPaid(orderId, userId, null)) {
+            throw new BusinessException(409, "订单不可支付");
+        }
 
         paymentService.markPaid(order.getOrderNo(), "SIM" + System.currentTimeMillis());
         memberPointsService.initUserMember(order.getUserId());
-        int earnedPoints = order.getPayPrice().intValue();
+        BigDecimal paidPrice = order.getPayPrice() != null ? order.getPayPrice() : order.getTotalPrice();
+        int earnedPoints = paidPrice.intValue();
         memberPointsService.earnPoints(order.getUserId(), earnedPoints,
                 "订单支付赠送积分 " + order.getOrderNo());
         log.info("订单支付成功: orderNo={}", order.getOrderNo());
     }
 
+    private boolean markPaid(Long orderId, Long userId, BigDecimal payPrice) {
+        LambdaUpdateWrapper<RoomOrder> uw = new LambdaUpdateWrapper<>();
+        uw.eq(RoomOrder::getId, orderId)
+                .eq(RoomOrder::getOrderStatus, OrderStatusEnum.WAIT_PAY.getCode())
+                .set(RoomOrder::getOrderStatus, OrderStatusEnum.PAID_CONFIRM.getCode())
+                .set(RoomOrder::getPayStatus, PayStatusEnum.PAID.getCode())
+                .set(RoomOrder::getPayTime, LocalDateTime.now())
+                .set(RoomOrder::getUpdateTime, LocalDateTime.now());
+        if (payPrice != null) {
+            uw.set(RoomOrder::getPayPrice, payPrice);
+        }
+        if (userId != null) {
+            uw.eq(RoomOrder::getUserId, userId);
+        }
+        return update(uw);
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void payOrderWithPoints(Long orderId, Integer usePoints) {
+        doPayWithPoints(orderId, null, usePoints);
+    }
+
+    private void doPayWithPoints(Long orderId, Long userId, Integer usePoints) {
         RoomOrder order = getById(orderId);
         if (order == null) {
-            throw new BusinessException("订单不存在");
-        }
-        if (!OrderStatusEnum.WAIT_PAY.getCode().equals(order.getOrderStatus())) {
-            throw new BusinessException("当前订单状态无法支付");
+            throw new BusinessException(404, "订单不存在");
         }
 
         if (usePoints == null || usePoints <= 0) {
-            payOrder(orderId);
+            doPay(orderId, userId);
             return;
         }
 
         // 积分抵扣（100积分=1元）
-        java.math.BigDecimal pointsDiscount = java.math.BigDecimal.valueOf(usePoints)
-                .divide(java.math.BigDecimal.valueOf(MemberPointsService.POINTS_PER_YUAN), 2,
+        BigDecimal pointsDiscount = BigDecimal.valueOf(usePoints)
+                .divide(BigDecimal.valueOf(MemberPointsService.POINTS_PER_YUAN), 2,
                         java.math.RoundingMode.DOWN);
-        java.math.BigDecimal maxDiscount = order.getTotalPrice();
+        BigDecimal maxDiscount = order.getTotalPrice();
         if (pointsDiscount.compareTo(maxDiscount) > 0) {
             pointsDiscount = maxDiscount;
-            usePoints = maxDiscount.multiply(java.math.BigDecimal.valueOf(MemberPointsService.POINTS_PER_YUAN)).intValue();
+            usePoints = maxDiscount.multiply(BigDecimal.valueOf(MemberPointsService.POINTS_PER_YUAN)).intValue();
+        }
+        BigDecimal payPrice = order.getTotalPrice().subtract(pointsDiscount);
+
+        if (!markPaid(orderId, userId, payPrice)) {
+            throw new BusinessException(409, "订单不可支付");
         }
 
-        // 先扣积分
         try {
             memberPointsService.deductPoints(order.getUserId(), usePoints,
                     "支付抵扣 " + order.getOrderNo());
@@ -250,28 +272,26 @@ public class RoomOrderServiceImpl
             throw new BusinessException("积分抵扣失败：" + e.getMessage());
         }
 
-        java.math.BigDecimal payPrice = order.getTotalPrice().subtract(pointsDiscount);
+        try {
+            Payment existingPayment = paymentService.getByOrderNo(order.getOrderNo());
+            if (existingPayment != null) {
+                existingPayment.setPayAmount(payPrice);
+                existingPayment.setPointsUsed(usePoints);
+                paymentService.updateById(existingPayment);
+            }
+            paymentService.markPaid(order.getOrderNo(), "SIM" + System.currentTimeMillis());
 
-        order.setOrderStatus(OrderStatusEnum.PAID_CONFIRM.getCode());
-        order.setPayStatus(PayStatusEnum.PAID.getCode());
-        order.setPayPrice(payPrice);
-        order.setPayTime(LocalDateTime.now());
-        order.setUpdateTime(LocalDateTime.now());
-        updateById(order);
-
-        // 更新已有支付流水（创建订单时已生成，此处补全抵扣信息后标记支付）
-        Payment existingPayment = paymentService.getByOrderNo(order.getOrderNo());
-        if (existingPayment != null) {
-            existingPayment.setPayAmount(payPrice);
-            existingPayment.setPointsUsed(usePoints);
-            paymentService.updateById(existingPayment);
+            memberPointsService.initUserMember(order.getUserId());
+            memberPointsService.earnPoints(order.getUserId(), payPrice.intValue(),
+                    "订单支付赠送积分 " + order.getOrderNo());
+        } catch (Exception e) {
+            memberPointsService.refundPoints(order.getUserId(), usePoints,
+                    "支付失败退回 " + order.getOrderNo());
+            if (e instanceof BusinessException be) {
+                throw be;
+            }
+            throw new BusinessException("支付失败：" + e.getMessage());
         }
-        paymentService.markPaid(order.getOrderNo(), "SIM" + System.currentTimeMillis());
-
-        memberPointsService.initUserMember(order.getUserId());
-        int earnedPoints = payPrice.intValue();
-        memberPointsService.earnPoints(order.getUserId(), earnedPoints,
-                "订单支付赠送积分 " + order.getOrderNo());
         log.info("订单支付成功(含积分抵扣): orderNo={}, usePoints={}, payPrice={}",
                 order.getOrderNo(), usePoints, payPrice);
     }
@@ -303,20 +323,25 @@ public class RoomOrderServiceImpl
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void payOrder(Long orderId, Long userId) {
         requireOwnedOrder(orderId, userId);
-        payOrder(orderId);
+        doPay(orderId, userId);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void payOrderWithPoints(Long orderId, Long userId, Integer usePoints) {
         requireOwnedOrder(orderId, userId);
-        payOrderWithPoints(orderId, usePoints);
+        doPayWithPoints(orderId, userId, usePoints);
     }
 
     @Override
     public void cancelOrder(Long orderId, Long userId) {
         RoomOrder order = requireOwnedOrder(orderId, userId);
+        if (!OrderStatusEnum.WAIT_PAY.getCode().equals(order.getOrderStatus())) {
+            throw new BusinessException(409, "仅待支付订单可取消");
+        }
         doCancel(order);
     }
 
