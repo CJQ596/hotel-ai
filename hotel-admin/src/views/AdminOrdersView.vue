@@ -134,7 +134,6 @@ onMounted(load)
 
 <template>
   <div>
-    <h2 class="page-title">前台管理</h2>
 
     <el-result
       v-if="forbidden"

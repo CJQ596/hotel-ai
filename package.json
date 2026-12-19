@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "npm run dev:web",
     "check": "vue-tsc --noEmit",
-    "build": "npm run check && npm run build:web",
+    "build": "npm run check && npm run build:web && npm run build:admin",
     "dev:web": "vite --mode web",
     "build:web": "vite build --mode web",
     "preview:web": "vite preview --mode web",
