@@ -18,6 +18,8 @@ const router = createRouter({
       meta: { public: true },
       component: () => import('../views/RoomDetailView.vue')
     },
+    { path: '/me', name: 'me', component: () => import('../views/MemberView.vue') },
+    { path: '/dining/:id', name: 'dining', component: () => import('../views/DiningView.vue') },
     { path: '/orders', name: 'orders', component: () => import('../views/OrdersView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/rooms' }
   ]

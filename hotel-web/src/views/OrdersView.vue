@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { ElTable, ElTableColumn, ElPagination, ElDrawer, ElTabs, ElTabPane, ElDescriptions, ElDescriptionsItem, ElMessage, ElMessageBox } from 'element-plus'
+import { api } from '@/api/http'
+import { ElDialog, ElRate, ElInputNumber } from 'element-plus'
 import { cancelOrder, getMyOrders, getOrderDetail, payOrder } from '@/api/order'
 import type { OrderDetailVO, OrderVO } from '@/types'
 import { formatMoney, orderStatusLabel, orderStatusType } from '@/utils/format'
@@ -11,7 +13,8 @@ const tabs = [
   { label: '待入住', value: '2' },
   { label: '入住中', value: '4' },
   { label: '已完成', value: '5' },
-  { label: '已取消', value: '6' }
+  { label: '已取消', value: '6' },
+  { label: '已退款', value: '7' }
 ]
 
 const activeTab = ref('all')
@@ -50,6 +53,40 @@ watch(pageNum, load)
 
 onMounted(load)
 
+const review = ref<OrderVO>()
+const score = ref(5)
+const content = ref('')
+const paying = ref<OrderVO>()
+const available = ref(0)
+const points = ref(0)
+
+async function startPay(order: OrderVO) {
+  points.value = 0
+  available.value = (await api.get<{points:number}>('/user/member/info')).points
+  paying.value = order
+}
+
+async function publish(order: OrderVO) {
+  actingId.value = order.id
+  try {
+    await api.post('/user/comment/publish', undefined, {
+      orderNo:order.orderNo, roomTypeId:order.roomTypeId, score:score.value, content:content.value.trim()
+    })
+    review.value = undefined
+    ElMessage.success('评价已发布')
+  } finally { actingId.value = null }
+}
+
+async function refund(order: OrderVO) {
+  if (!await ElMessageBox.confirm('模拟退款将释放房量并撤销本次积分变动，是否继续？', '入住前退款', { confirmButtonText:'确认退款' }).catch(() => false)) return
+  actingId.value = order.id
+  try {
+    await api.post('/user/order/refund/' + order.id)
+    ElMessage.success('退款成功')
+    await load()
+  } finally { actingId.value = null }
+}
+
 async function handlePay(order: OrderVO) {
   try {
     await ElMessageBox.confirm(`确认支付订单 ${order.orderNo}？`, '模拟支付', {
@@ -62,7 +99,10 @@ async function handlePay(order: OrderVO) {
   }
   actingId.value = order.id
   try {
-    await payOrder(order.id)
+    if (points.value) {
+      await api.post('/user/order/pay/' + order.id + '/points', undefined, {usePoints:points.value})
+    } else await payOrder(order.id)
+    paying.value = undefined
     ElMessage.success('支付成功')
     await load()
   } catch {
@@ -110,7 +150,7 @@ async function openDetail(order: OrderVO) {
   <div>
     <h2 class="page-title">我的订单</h2>
 
-    <p class="muted">待支付订单将在 30 分钟后自动取消。已支付订单如需变更，请联系前台。</p>
+    <p class="muted">请在 30 分钟内支付。入住前可申请模拟退款，入住后可在这里点餐。</p>
     <el-tabs v-model="activeTab" class="order-tabs">
       <el-tab-pane v-for="tab in tabs" :key="tab.value" :label="tab.label" :name="tab.value" />
     </el-tabs>
@@ -144,15 +184,18 @@ async function openDetail(order: OrderVO) {
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" width="158" fixed="right">
+      <el-table-column label="操作" width="155" fixed="right">
         <template #default="{ row }">
+          <el-button v-if="[2,3].includes(row.orderStatus)" link type="danger" :loading="actingId === row.id" @click="refund(row as OrderVO)">退款</el-button>
+          <el-button v-if="[4,5].includes(row.orderStatus)" link type="primary" @click="$router.push('/dining/' + row.id)">{{ row.orderStatus === 4 ? '点餐' : '餐单' }}</el-button>
+          <el-button v-if="row.orderStatus === 5" link type="primary" @click="review=row as OrderVO; score=5; content=''">评价</el-button>
           <el-button link type="primary" @click="openDetail(row as OrderVO)">详情</el-button>
           <el-button
             v-if="row.orderStatus === 1"
             link
             type="success"
             :loading="actingId === row.id"
-            @click="handlePay(row as OrderVO)"
+            @click="startPay(row as OrderVO)"
           >
             支付
           </el-button>
@@ -179,6 +222,19 @@ async function openDetail(order: OrderVO) {
       />
     </div>
 
+    <el-dialog :model-value="!!paying" title="模拟支付" width="min(420px,92vw)" @close="paying=undefined">
+      <div v-if="paying">
+        <p>积分抵扣 · 每 100 分抵 1 元，可用 {{ available }} 分</p>
+        <el-input-number v-model="points" :precision="0" :min="0" :max="Math.min(available, Math.floor((paying.payPrice ?? paying.totalPrice)*100))" />
+        <p>应付 {{ formatMoney((paying.payPrice ?? paying.totalPrice) - (points || 0)/100) }}</p>
+        <el-button type="primary" :loading="!!actingId" @click="handlePay(paying)">继续支付</el-button>
+      </div>
+    </el-dialog>
+    <el-dialog :model-value="!!review" title="评价入住体验" width="min(440px,92vw)" @close="review=undefined">
+      <el-rate v-model="score" />
+      <el-input v-model="content" type="textarea" :rows="4" maxlength="400" placeholder="分享房间和服务体验" />
+      <template #footer><el-button v-if="review" type="primary" :disabled="!content.trim() || !score" :loading="!!actingId" @click="publish(review)">发布评价</el-button></template>
+    </el-dialog>
     <el-drawer v-model="detailVisible" title="订单详情" size="min(420px, 100vw)">
       <div v-loading="detailLoading" class="detail-body">
         <el-descriptions v-if="detail" :column="1" border>

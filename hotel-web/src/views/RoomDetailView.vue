@@ -11,6 +11,8 @@ import { dateAt, dateError, disableOutsideWindow } from '@/utils/stay'
 import { useAuthStore } from '@/stores/auth'
 import { formatMoney } from '@/utils/format'
 
+import RoomCommunity from '../components/RoomCommunity.vue'
+
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -148,6 +150,7 @@ onMounted(async () => {
             </span>
           </div>
           <p v-if="detail.intro" class="intro">{{ detail.intro }}</p>
+          <RoomCommunity v-if="auth.isLoggedIn" :key="detail.id" :id="detail.id" />
 
           <div v-if="dayStocks.length" class="stock-strip" v-loading="stockLoading">
             <div class="stock-strip-title">
