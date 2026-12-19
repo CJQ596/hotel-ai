@@ -3,6 +3,8 @@ package com.hotel.system.booking;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.hotel.system.common.BusinessException;
 import com.hotel.system.entity.HotelCustomer;
+import com.hotel.system.dto.CleanTaskCreateDTO;
+import com.hotel.system.service.CleanTaskService;
 import com.hotel.system.entity.Room;
 import com.hotel.system.entity.RoomOrder;
 import com.hotel.system.enums.CustomerCheckInStatus;
@@ -31,6 +33,7 @@ public class StayService {
     private final RoomService rooms;
     private final HotelCustomerService customers;
     private final AesUtil aes;
+    private final CleanTaskService cleaning;
 
     private RoomOrder locked(Long id) {
         RoomOrder order = orders.selectOne(Wrappers.<RoomOrder>lambdaQuery()
@@ -113,5 +116,8 @@ public class StayService {
         order.setOrderStatus(OrderStatusEnum.FINISH.getCode());
         order.setUpdateTime(now);
         orders.updateById(order);
+        CleanTaskCreateDTO task = new CleanTaskCreateDTO();
+        task.setRoomId(order.getRoomId());
+        cleaning.createTask(task);
     }
 }

@@ -43,6 +43,9 @@ public class RoomCapacityService {
         if (RoomStatusEnum.OCCUPIED.getCode().equals(room.getStatus())) {
             throw new BusinessException(409, "在住房间无法变更");
         }
+        if (RoomStatusEnum.CLEANING.getCode().equals(room.getStatus())) {
+            throw new BusinessException(409, "清扫中的房间请先完成保洁任务");
+        }
         return room;
     }
 
@@ -50,8 +53,8 @@ public class RoomCapacityService {
         Room old = create ? null : editable(input.getId());
         if (create) input.setId(null);
         if (old != null && input.getRoomTypeId() == null) input.setRoomTypeId(old.getRoomTypeId());
-        if (input.getStatus() != null && !List.of(1, 3, 4).contains(input.getStatus())) {
-            throw new BusinessException("入住状态仅可通过办理入住设置");
+        if (input.getStatus() != null && !List.of(1, 4).contains(input.getStatus())) {
+            throw new BusinessException("请通过入住或保洁流程变更房态");
         }
         List<Long> ids = Stream.of(old == null ? null : old.getRoomTypeId(), input.getRoomTypeId())
                 .filter(Objects::nonNull).distinct().sorted().toList();

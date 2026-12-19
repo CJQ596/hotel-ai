@@ -17,7 +17,7 @@ public interface CleanTaskService extends IService<CleanTask> {
 
     Page<CleanTaskVO> page(PageQuery pageQuery, Integer status, Long cleanerId);
 
-    Page<CleanTaskVO> myTasks(PageQuery pageQuery);
+    Page<CleanTaskVO> myTasks(PageQuery pageQuery, Integer status);
 
     void acceptTask(Long taskId);
 

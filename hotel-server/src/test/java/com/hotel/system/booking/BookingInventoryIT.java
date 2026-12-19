@@ -358,6 +358,55 @@ class BookingInventoryIT {
         assertThat(jdbc.queryForObject(balance, Integer.class, userId)).isEqualTo(before);
     }
 
+    @Autowired
+    private com.hotel.system.service.CleanTaskService cleaning;
+
+    @Test
+    void dispatchRequiresOwnerAndReassignmentKeepsRoomBlocked() {
+        Long id = book(LocalDate.now(StayDates.ZONE), 1);
+        roomOrderService.payOrder(id, userId);
+        stays.checkIn(id, List.of(new Guest("保洁测试", "13900000001", "110000200001010001")));
+        stays.finish(id);
+        Long room = roomOrderService.getById(id).getRoomId();
+        Long task = jdbc.queryForObject("SELECT id FROM clean_task WHERE room_id=?", Long.class, room);
+        var duplicate = new com.hotel.system.dto.CleanTaskCreateDTO();
+        duplicate.setRoomId(room);
+        assertThatThrownBy(() -> cleaning.createTask(duplicate)).isInstanceOf(BusinessException.class);
+        var dispatch = new com.hotel.system.dto.CleanTaskAssignDTO();
+        dispatch.setTaskId(task);
+        dispatch.setCleanerId(userId);
+        assertThatThrownBy(() -> cleaning.assignTask(dispatch)).isInstanceOf(BusinessException.class);
+        for (String phone : List.of("13900007771", "13900007772")) {
+            jdbc.update("INSERT INTO user(phone,username,status) VALUES(?,'保洁',1)", phone);
+            jdbc.update("INSERT INTO user_role(user_id,role_id) SELECT id,3 FROM user WHERE phone=?", phone);
+        }
+        Long first = jdbc.queryForObject("SELECT id FROM user WHERE phone='13900007771'", Long.class);
+        Long second = jdbc.queryForObject("SELECT id FROM user WHERE phone='13900007772'", Long.class);
+        dispatch.setCleanerId(first);
+        cleaning.assignTask(dispatch);
+        try {
+            com.hotel.system.util.UserContext.setUserId(second);
+            assertThatThrownBy(() -> cleaning.acceptTask(task)).isInstanceOf(BusinessException.class);
+            com.hotel.system.util.UserContext.setUserId(first);
+            cleaning.acceptTask(task);
+            var error = new com.hotel.system.dto.CleanTaskErrorDTO();
+            error.setTaskId(task);
+            error.setErrorDesc("需补充布草");
+            cleaning.reportError(error);
+            dispatch.setCleanerId(second);
+            cleaning.reassignTask(dispatch);
+            assertThatThrownBy(() -> cleaning.acceptTask(task)).isInstanceOf(BusinessException.class);
+            assertThat(jdbc.queryForObject("SELECT status FROM room WHERE id=?", Integer.class, room)).isEqualTo(3);
+            com.hotel.system.util.UserContext.setUserId(second);
+            cleaning.acceptTask(task);
+            cleaning.finishTask(task);
+            assertThatThrownBy(() -> cleaning.finishTask(task)).isInstanceOf(BusinessException.class);
+            assertThat(jdbc.queryForObject("SELECT status FROM room WHERE id=?", Integer.class, room)).isEqualTo(1);
+        } finally {
+            com.hotel.system.util.UserContext.clear();
+        }
+    }
+
     @Test
     void paymentAndCheckInHaveSeparateEffects() {
         Long id = book(LocalDate.now(StayDates.ZONE), 2);
