@@ -37,6 +37,8 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
 
     @Autowired
     private FoodOrderItemService foodOrderItemService;
+    @org.springframework.beans.factory.annotation.Value("${app.demo.enabled:false}")
+    private boolean demoEnabled;
     @Autowired
     private FoodProductService foodProductService;
     @Autowired
@@ -120,6 +122,7 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void payOrder(Long id) {
+        if (!demoEnabled) throw new BusinessException(403, "模拟支付未启用");
         FoodOrder order = locked(id, true);
         if (!order.getOrderStatus().equals(FoodOrderStatus.WAIT_PAY.getCode())) {
             throw new BusinessException("订单状态异常，无法支付");

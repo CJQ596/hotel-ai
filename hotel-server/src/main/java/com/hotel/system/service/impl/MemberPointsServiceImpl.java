@@ -135,7 +135,9 @@ public class MemberPointsServiceImpl implements MemberPointsService {
 
     @Override
     public MemberInfoVO getMemberInfo(Long userId) {
-        UserMember member = getOrCreateMember(userId);
+        UserMember member = userMemberMapper.selectOne(new LambdaQueryWrapper<UserMember>()
+                .eq(UserMember::getUserId, userId));
+        if (member == null) member = getOrCreateMember(userId);
         MemberLevel level = memberLevelMapper.selectById(member.getLevelId());
 
         MemberInfoVO vo = new MemberInfoVO();

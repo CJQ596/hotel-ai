@@ -341,6 +341,44 @@ class BookingInventoryIT {
         return jdbc.queryForObject("SELECT id FROM room_order WHERE order_no=?", Long.class, number);
     }
 
+    @Autowired
+    private com.hotel.system.service.FoodOrderService dining;
+
+    @Test
+    void mealsRequireAnOwnedActiveStayAndCannotRestockTwice() {
+        Long id = book(LocalDate.now(StayDates.ZONE), 1);
+        roomOrderService.payOrder(id, userId);
+        jdbc.update("INSERT INTO food_product(name, price, stock) VALUES('测试早餐', 25, 4)");
+        Long product = jdbc.queryForObject("SELECT id FROM food_product WHERE name='测试早餐'", Long.class);
+        var item = new com.hotel.system.dto.FoodOrderItemDTO();
+        item.setProductId(product);
+        item.setCount(2);
+        var request = new com.hotel.system.dto.FoodOrderCreateDTO();
+        request.setRoomOrderId(id);
+        request.setItems(new java.util.ArrayList<>(List.of(item)));
+        try {
+            com.hotel.system.util.UserContext.setUserId(userId);
+            assertThatThrownBy(() -> dining.createOrder(request)).isInstanceOf(BusinessException.class);
+            stays.checkIn(id, List.of(new Guest("餐饮测试", "13900000001", "110000200001010001")));
+            com.hotel.system.util.UserContext.setUserId(userId + 1);
+            assertThatThrownBy(() -> dining.createOrder(request)).isInstanceOf(BusinessException.class);
+            com.hotel.system.util.UserContext.setUserId(userId);
+            dining.createOrder(request);
+            Long meal = jdbc.queryForObject("SELECT id FROM food_order WHERE room_order_id=?", Long.class, id);
+            String stock = "SELECT stock FROM food_product WHERE id=?";
+            assertThat(jdbc.queryForObject(stock, Integer.class, product)).isEqualTo(2);
+            com.hotel.system.util.UserContext.setUserId(userId + 1);
+            assertThatThrownBy(() -> dining.payOrder(meal)).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> dining.cancelOrder(meal)).isInstanceOf(BusinessException.class);
+            com.hotel.system.util.UserContext.setUserId(userId);
+            dining.cancelOrder(meal);
+            assertThatThrownBy(() -> dining.cancelOrder(meal)).isInstanceOf(BusinessException.class);
+            assertThat(jdbc.queryForObject(stock, Integer.class, product)).isEqualTo(4);
+        } finally {
+            com.hotel.system.util.UserContext.clear();
+        }
+    }
+
     @Test
     void refundRestoresNightsAndPointsOnlyOnce() {
         LocalDate start = LocalDate.now(StayDates.ZONE).plusDays(4);
@@ -472,6 +510,9 @@ class BookingInventoryIT {
         var data = json.readTree(response.getContentAsByteArray()).get("data");
         String access = data.get("accessToken").asText();
         String refresh = data.get("refreshToken").asText();
+        for (String path : List.of("/cleaner/task/my", "/admin/operations/overview", "/admin/operations/dispatch")) {
+            mvc.perform(get(path).header("Authorization", "Bearer " + access)).andExpect(jsonPath("$.code").value(403));
+        }
         mvc.perform(get("/admin/roomOrder/page").header("Authorization", "Bearer " + access))
                 .andExpect(jsonPath("$.code").value(403));
         mvc.perform(get("/user/order/page").header("Authorization", "Bearer " + refresh))

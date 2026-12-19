@@ -130,6 +130,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment>
 
         Page<Comment> page = page(new Page<>(pageNum, pageSize), wrapper);
         List<CommentVO> voList = buildCommentVOList(page.getRecords(), currentUserId);
+        voList.forEach(review -> review.setOrderNo(null));
 
         Page<CommentVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
         voPage.setRecords(voList);

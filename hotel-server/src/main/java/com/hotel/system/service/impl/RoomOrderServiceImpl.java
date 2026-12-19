@@ -353,6 +353,7 @@ public class RoomOrderServiceImpl
     @Override
     @Transactional
     public void refundOrder(Long orderId, Long userId) {
+        if (!demoEnabled) throw new BusinessException(403, "模拟退款未启用");
         RoomOrder order = requireOwnedOrder(orderId, userId);
         boolean changed = lambdaUpdate().eq(RoomOrder::getId, orderId)
                 .eq(RoomOrder::getUserId, userId)

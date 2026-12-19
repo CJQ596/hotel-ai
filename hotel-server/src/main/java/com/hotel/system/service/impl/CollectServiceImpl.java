@@ -13,13 +13,11 @@ import com.hotel.system.service.CollectService;
 import com.hotel.system.service.CollectTagService;
 import com.hotel.system.service.CommentService;
 import com.hotel.system.service.RoomTypeService;
-import com.hotel.system.util.RedisUtil;
 import com.hotel.system.util.UserContext;
 import com.hotel.system.vo.CollectTagVO;
 import com.hotel.system.vo.CollectVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,7 +37,6 @@ import java.util.stream.Collectors;
 public class CollectServiceImpl extends ServiceImpl<CollectMapper, Collect>
         implements CollectService {
 
-    private static final String COLLECT_SET_PREFIX = "collect:set:";
     private static final String DEFAULT_TAG = "默认";
 
     @Autowired
@@ -48,10 +45,6 @@ public class CollectServiceImpl extends ServiceImpl<CollectMapper, Collect>
     private RoomTypeService roomTypeService;
     @Autowired
     private CommentService commentService;
-    @Autowired
-    private StringRedisTemplate stringRedisTemplate;
-    @Autowired
-    private RedisUtil redisUtil;
 
     // ==================== 收藏/取消收藏 ====================
 
@@ -59,7 +52,6 @@ public class CollectServiceImpl extends ServiceImpl<CollectMapper, Collect>
     @Transactional(rollbackFor = Exception.class)
     public boolean toggleCollect(Long roomTypeId) {
         Long userId = UserContext.getUserId();
-        String key = COLLECT_SET_PREFIX + userId;
 
         Collect existing = getOne(new LambdaQueryWrapper<Collect>()
                 .eq(Collect::getUserId, userId)
@@ -67,7 +59,6 @@ public class CollectServiceImpl extends ServiceImpl<CollectMapper, Collect>
 
         if (existing != null) {
             removeById(existing.getId());
-            stringRedisTemplate.opsForSet().remove(key, roomTypeId.toString());
             log.info("取消收藏: userId={}, roomTypeId={}", userId, roomTypeId);
             return false;
         }
@@ -79,7 +70,6 @@ public class CollectServiceImpl extends ServiceImpl<CollectMapper, Collect>
         collect.setCreateTime(LocalDateTime.now());
         save(collect);
 
-        stringRedisTemplate.opsForSet().add(key, roomTypeId.toString());
 
         log.info("收藏成功: userId={}, roomTypeId={}", userId, roomTypeId);
         return true;
@@ -143,10 +133,6 @@ public class CollectServiceImpl extends ServiceImpl<CollectMapper, Collect>
         }
 
         removeByIds(ids);
-        String key = COLLECT_SET_PREFIX + userId;
-        for (Collect c : collects) {
-            stringRedisTemplate.opsForSet().remove(key, c.getRoomTypeId().toString());
-        }
         log.info("批量删除收藏: userId={}, count={}", userId, ids.size());
     }
 
