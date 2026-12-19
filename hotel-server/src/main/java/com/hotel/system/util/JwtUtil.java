@@ -9,83 +9,58 @@ import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
-import java.util.HashMap;
-import java.util.Map;
 
+/**
+ * JWT 工具类
+ * <p>负责令牌的生成、解析与校验，区分访问令牌（access）和刷新令牌（refresh）</p>
+ */
 @Component
 public class JwtUtil {
 
+    /**
+     * 签名密钥，从配置项 jwt.secret 读取
+     */
     @Value("${jwt.secret}")
     private String secret;
 
+    /**
+     * 访问令牌有效期（毫秒），从配置项 jwt.access-token-expire 读取
+     */
     @Value("${jwt.access-token-expire}")
     private long accessTokenExpire;
 
+    /**
+     * 刷新令牌有效期（毫秒），从配置项 jwt.refresh-token-expire 读取
+     */
     @Value("${jwt.refresh-token-expire}")
     private long refreshTokenExpire;
 
+    /**
+     * 根据密钥构建 HMAC 签名密钥
+     *
+     * @return 签名密钥
+     */
     private SecretKey getSecretKey() {
         return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
-    public String generateAccessToken(Long userId, String phone) {
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("userId", userId);
-        claims.put("phone", phone);
-        claims.put("type", "access");
-        return buildToken(claims, accessTokenExpire);
-    }
-
-    public String generateRefreshToken(Long userId) {
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("userId", userId);
-        claims.put("type", "refresh");
-        return buildToken(claims, refreshTokenExpire);
-    }
-
-    private String buildToken(Map<String, Object> claims, long expirationMs) {
-        return Jwts.builder()
-                .setClaims(claims)
+    public String issue(Long userId, String session, String type, String id) {
+        long lifetime = "access".equals(type) ? accessTokenExpire : refreshTokenExpire;
+        return Jwts.builder().setId(id)
+                .claim("userId", userId)
+                .claim("sid", session)
+                .claim("type", type)
                 .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + expirationMs))
-                .signWith(getSecretKey())
-                .compact();
+                .setExpiration(new Date(System.currentTimeMillis() + lifetime))
+                .signWith(getSecretKey()).compact();
     }
 
-    private Claims parseToken(String token) {
-        return Jwts.parserBuilder()
-                .setSigningKey(getSecretKey())
-                .build()
-                .parseClaimsJws(token)
-                .getBody();
-    }
-
-    public Long getUserIdFromToken(String token) {
-        return parseToken(token).get("userId", Long.class);
-    }
-
-    public String getPhoneFromToken(String token) {
-        return parseToken(token).get("phone", String.class);
-    }
-
-    public boolean validateToken(String token) {
-        if (token == null || token.trim().isEmpty()) {
-            return false;
-        }
+    public Claims require(String token, String type) {
         try {
-            Claims claims = parseToken(token);
-            return !claims.getExpiration().before(new Date());
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    public long getTokenRemainingMillis(String token) {
-        try {
-            Claims claims = parseToken(token);
-            return Math.max(0, claims.getExpiration().getTime() - System.currentTimeMillis());
-        } catch (Exception e) {
-            return 0;
+            return Jwts.parserBuilder().setSigningKey(getSecretKey()).require("type", type)
+                    .build().parseClaimsJws(token).getBody();
+        } catch (io.jsonwebtoken.JwtException | IllegalArgumentException ex) {
+            throw new com.hotel.system.common.BusinessException(40101, "登录已失效，请重新登录");
         }
     }
 }

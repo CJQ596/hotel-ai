@@ -33,8 +33,8 @@ public class RoomTypeController {
         Page<RoomType> page = new Page<>(pageQuery.getPageNum(), pageQuery.getPageSize());
         LambdaQueryWrapper<RoomType> wrapper = new LambdaQueryWrapper<>();
 
-        wrapper.like(RoomType::getTypeName, typeName)
-                .eq(RoomType::getStatus, status)
+        wrapper.like(typeName != null && !typeName.isBlank(), RoomType::getTypeName, typeName)
+                .eq(status != null, RoomType::getStatus, status)
                 .orderByDesc(RoomType::getCreateTime);
         Page<RoomType> result = roomTypeService.page(page, wrapper);
         return R.success("操作成功", result);
@@ -72,7 +72,8 @@ public class RoomTypeController {
         return R.success();
     }
 
-    @Operation(summary = "获取上架房型列表-用户端可用")
+    @RequiresPerm("room:type:manage")
+    @Operation(summary = "获取上架房型列表")
     @GetMapping("/list/enable")
     public R<List<RoomType>> listEnable() {
         LambdaQueryWrapper<RoomType> wrapper = new LambdaQueryWrapper<>();

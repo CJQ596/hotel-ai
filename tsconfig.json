@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "jsx": "preserve",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["packages/shared/src/*"]
+    },
+    "types": ["vite/client", "node"]
+  },
+  "include": ["hotel-*/src/**/*.ts", "hotel-*/src/**/*.vue", "packages/shared/src/**/*", "vite.config.ts"]
+}

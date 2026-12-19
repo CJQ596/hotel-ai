@@ -1,349 +1,164 @@
 package com.hotel.system.service.impl;
 import com.hotel.system.common.BusinessException;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hotel.system.common.PageQuery;
-import com.hotel.system.dto.AiCleanGenerateDTO;
 import com.hotel.system.dto.CleanTaskAssignDTO;
 import com.hotel.system.dto.CleanTaskCreateDTO;
 import com.hotel.system.dto.CleanTaskErrorDTO;
 import com.hotel.system.entity.CleanTask;
 import com.hotel.system.entity.Room;
-import com.hotel.system.entity.User;
 import com.hotel.system.enums.CleanStatusEnum;
 import com.hotel.system.enums.RoomStatusEnum;
 import com.hotel.system.mapper.CleanTaskMapper;
 import com.hotel.system.service.CleanTaskService;
 import com.hotel.system.service.RoomService;
-import com.hotel.system.service.UserService;
-import com.hotel.system.util.LockUtil;
 import com.hotel.system.util.UserContext;
 import com.hotel.system.vo.CleanTaskVO;
-import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RLock;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.hotel.system.booking.StayDates;
+import com.hotel.system.service.CleanerDirectory;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.BeanUtils;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.HashMap;
+import java.util.Collections;
 
-@Slf4j
+import static com.hotel.system.enums.CleanStatusEnum.*;
+
 @Service
+@RequiredArgsConstructor
+@Transactional
 public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask> implements CleanTaskService {
-
-    @Autowired
-    private RoomService roomService;
-
-    @Autowired
-    private UserService userService;
-
-    @Autowired
-    private LockUtil lockUtil;
+    private final RoomService rooms;
+    private final CleanerDirectory directory;
+    private final JdbcTemplate db;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public CleanTaskVO createTask(CleanTaskCreateDTO dto) {
-        Room room = roomService.getById(dto.getRoomId());
-        if (room == null) {
-            throw new BusinessException("房间不存在");
+        Room room = rooms.lambdaQuery().eq(Room::getId, dto.getRoomId()).last("FOR UPDATE").one();
+        if (room == null) throw new BusinessException(404, "房间不存在");
+        if (!List.of(RoomStatusEnum.FREE.getCode(), RoomStatusEnum.CLEANING.getCode()).contains(room.getStatus())) {
+            throw new BusinessException(409, "在住或维修中的房间无法派工");
         }
-        if (RoomStatusEnum.OCCUPIED.getCode().equals(room.getStatus())) {
-            throw new BusinessException("该房间正在入住中，无法创建清扫任务");
+        if (!lambdaQuery().eq(CleanTask::getRoomId, room.getId()).ne(CleanTask::getStatus, FINISHED.getCode())
+                .last("LIMIT 1 FOR UPDATE").list().isEmpty()) {
+            throw new BusinessException(409, "房间已有未完成任务");
         }
-
+        room.setStatus(RoomStatusEnum.CLEANING.getCode());
+        rooms.updateById(room);
         CleanTask task = new CleanTask();
-        task.setRoomId(dto.getRoomId());
+        task.setRoomId(room.getId());
         task.setRoomNum(room.getRoomNum());
-        task.setStatus(CleanStatusEnum.PENDING_ASSIGN.getCode());
-        task.setCreateTime(LocalDateTime.now());
+        task.setStatus(PENDING_ASSIGN.getCode());
+        task.setCreateTime(LocalDateTime.now(StayDates.ZONE));
         save(task);
+        return enrich(List.of(task)).get(0);
+    }
 
-        return toVO(task);
+    private CleanTask lock(Long id, CleanStatusEnum expected, boolean own) {
+        CleanTask task = lambdaQuery().eq(CleanTask::getId, id)
+                .eq(own, CleanTask::getCleanerId, UserContext.getUserId()).last("FOR UPDATE").one();
+        if (task == null) throw new BusinessException(404, "任务不存在或不属于你");
+        if (!expected.getCode().equals(task.getStatus())) throw new BusinessException(409, "任务状态已改变，请刷新");
+        return task;
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void assignTask(CleanTaskAssignDTO dto) {
-        CleanTask task = getById(dto.getTaskId());
-        if (task == null) {
-            throw new BusinessException("任务不存在");
-        }
-
-        CleanStatusEnum current = CleanStatusEnum.fromCode(task.getStatus());
-        if (!current.canTransitTo(CleanStatusEnum.ASSIGNED.getCode())) {
-            throw new BusinessException("当前状态[" + current.getDesc() + "]不允许分配");
-        }
-
-        User cleaner = userService.getById(dto.getCleanerId());
-        if (cleaner == null) {
-            throw new BusinessException("保洁员不存在");
-        }
-
-        UpdateWrapper<CleanTask> uw = new UpdateWrapper<>();
-        uw.eq("id", dto.getTaskId());
-        uw.eq("status", task.getStatus());
-        uw.set("status", CleanStatusEnum.ASSIGNED.getCode());
-        uw.set("cleaner_id", dto.getCleanerId());
-        uw.set("assign_time", LocalDateTime.now());
-        if (!update(uw)) {
-            throw new BusinessException("任务状态已变更，请刷新后重试");
-        }
+        dispatch(dto, PENDING_ASSIGN);
     }
 
     @Override
-    public Page<CleanTaskVO> page(PageQuery pageQuery, Integer status, Long cleanerId) {
-        Page<CleanTask> page = new Page<>(pageQuery.getPageNum(), pageQuery.getPageSize());
-        LambdaQueryWrapper<CleanTask> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(status != null, CleanTask::getStatus, status);
-        wrapper.eq(cleanerId != null, CleanTask::getCleanerId, cleanerId);
-        wrapper.orderByDesc(CleanTask::getCreateTime);
-        page(page, wrapper);
-
-        return convertToVOPage(page);
-    }
-
-    @Override
-    public Page<CleanTaskVO> myTasks(PageQuery pageQuery) {
-        Long currentUserId = UserContext.getUserId();
-        Page<CleanTask> page = new Page<>(pageQuery.getPageNum(), pageQuery.getPageSize());
-        LambdaQueryWrapper<CleanTask> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(CleanTask::getCleanerId, currentUserId);
-        wrapper.in(CleanTask::getStatus, List.of(
-                CleanStatusEnum.ASSIGNED.getCode(),
-                CleanStatusEnum.IN_PROGRESS.getCode(),
-                CleanStatusEnum.ERROR.getCode()));
-        wrapper.orderByDesc(CleanTask::getCreateTime);
-        page(page, wrapper);
-
-        return convertToVOPage(page);
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void acceptTask(Long taskId) {
-        RLock lock = lockUtil.lock("clean:task:lock:" + taskId);
-        try {
-            CleanTask task = getById(taskId);
-            if (task == null) {
-                throw new BusinessException("任务不存在");
-            }
-
-            Long currentUserId = UserContext.getUserId();
-            if (!currentUserId.equals(task.getCleanerId())) {
-                throw new BusinessException("只能接单自己的任务");
-            }
-
-            CleanStatusEnum current = CleanStatusEnum.fromCode(task.getStatus());
-            if (!current.canTransitTo(CleanStatusEnum.IN_PROGRESS.getCode())) {
-                throw new BusinessException("当前状态[" + current.getDesc() + "]不允许接单");
-            }
-
-            UpdateWrapper<CleanTask> uw = new UpdateWrapper<>();
-            uw.eq("id", taskId);
-            uw.eq("status", task.getStatus());
-            uw.set("status", CleanStatusEnum.IN_PROGRESS.getCode());
-            uw.set("start_time", LocalDateTime.now());
-            if (!update(uw)) {
-                throw new BusinessException("任务状态已变更，请刷新后重试");
-            }
-
-            Room room = roomService.getById(task.getRoomId());
-            if (room != null && !RoomStatusEnum.CLEANING.getCode().equals(room.getStatus())) {
-                room.setStatus(RoomStatusEnum.CLEANING.getCode());
-                roomService.updateById(room);
-            }
-        } finally {
-            lockUtil.unlock(lock);
-        }
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void finishTask(Long taskId) {
-        RLock lock = lockUtil.lock("clean:task:lock:" + taskId);
-        try {
-            CleanTask task = getById(taskId);
-            if (task == null) {
-                throw new BusinessException("任务不存在");
-            }
-
-            Long currentUserId = UserContext.getUserId();
-            if (!currentUserId.equals(task.getCleanerId())) {
-                throw new BusinessException("只能完成自己的任务");
-            }
-
-            CleanStatusEnum current = CleanStatusEnum.fromCode(task.getStatus());
-            if (!current.canTransitTo(CleanStatusEnum.FINISHED.getCode())) {
-                throw new BusinessException("当前状态[" + current.getDesc() + "]不允许完成");
-            }
-
-            UpdateWrapper<CleanTask> uw = new UpdateWrapper<>();
-            uw.eq("id", taskId);
-            uw.eq("status", task.getStatus());
-            uw.set("status", CleanStatusEnum.FINISHED.getCode());
-            uw.set("finish_time", LocalDateTime.now());
-            if (!update(uw)) {
-                throw new BusinessException("任务状态已变更，请刷新后重试");
-            }
-
-            Room room = roomService.getById(task.getRoomId());
-            if (room != null) {
-                room.setStatus(RoomStatusEnum.FREE.getCode());
-                roomService.updateById(room);
-            }
-        } finally {
-            lockUtil.unlock(lock);
-        }
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void reportError(CleanTaskErrorDTO dto) {
-        RLock lock = lockUtil.lock("clean:task:lock:" + dto.getTaskId());
-        try {
-            CleanTask task = getById(dto.getTaskId());
-            if (task == null) {
-                throw new BusinessException("任务不存在");
-            }
-
-            Long currentUserId = UserContext.getUserId();
-            if (!currentUserId.equals(task.getCleanerId())) {
-                throw new BusinessException("只能上报自己的任务异常");
-            }
-
-            CleanStatusEnum current = CleanStatusEnum.fromCode(task.getStatus());
-            if (!current.canTransitTo(CleanStatusEnum.ERROR.getCode())) {
-                throw new BusinessException("当前状态[" + current.getDesc() + "]不允许上报异常");
-            }
-
-            UpdateWrapper<CleanTask> uw = new UpdateWrapper<>();
-            uw.eq("id", dto.getTaskId());
-            uw.eq("status", task.getStatus());
-            uw.set("status", CleanStatusEnum.ERROR.getCode());
-            uw.set("error_desc", dto.getErrorDesc());
-            if (!update(uw)) {
-                throw new BusinessException("任务状态已变更，请刷新后重试");
-            }
-        } finally {
-            lockUtil.unlock(lock);
-        }
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
     public void reassignTask(CleanTaskAssignDTO dto) {
-        CleanTask task = getById(dto.getTaskId());
-        if (task == null) {
-            throw new BusinessException("任务不存在");
-        }
+        dispatch(dto, ERROR);
+    }
 
-        CleanStatusEnum current = CleanStatusEnum.fromCode(task.getStatus());
-        if (!current.canTransitTo(CleanStatusEnum.ASSIGNED.getCode())) {
-            throw new BusinessException("当前状态[" + current.getDesc() + "]不允许重新分配");
-        }
-
-        User cleaner = userService.getById(dto.getCleanerId());
-        if (cleaner == null) {
-            throw new BusinessException("保洁员不存在");
-        }
-
-        UpdateWrapper<CleanTask> uw = new UpdateWrapper<>();
-        uw.eq("id", dto.getTaskId());
-        uw.eq("status", task.getStatus());
-        uw.set("status", CleanStatusEnum.ASSIGNED.getCode());
-        uw.set("cleaner_id", dto.getCleanerId());
-        uw.set("assign_time", LocalDateTime.now());
-        uw.set("error_desc", null);
-        if (!update(uw)) {
-            throw new BusinessException("任务状态已变更，请刷新后重试");
-        }
+    private void dispatch(CleanTaskAssignDTO dto, CleanStatusEnum from) {
+        CleanTask task = lock(dto.getTaskId(), from, false);
+        if (!directory.eligible(dto.getCleanerId())) throw new BusinessException(400, "请选择有效的保洁员");
+        lambdaUpdate().eq(CleanTask::getId, task.getId())
+                .set(CleanTask::getStatus, ASSIGNED.getCode()).set(CleanTask::getCleanerId, dto.getCleanerId())
+                .set(CleanTask::getAssignTime, LocalDateTime.now(StayDates.ZONE))
+                .set(CleanTask::getStartTime, null).update();
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public int aiGenerateTasks(AiCleanGenerateDTO dto) {
-        List<String> roomNums = dto.getRoomNums();
-        if (roomNums == null || roomNums.isEmpty()) {
-            return 0;
-        }
-
-        int count = 0;
-        for (String roomNum : roomNums) {
-            LambdaQueryWrapper<Room> roomWp = new LambdaQueryWrapper<>();
-            roomWp.eq(Room::getRoomNum, roomNum);
-            Room room = roomService.getOne(roomWp);
-            if (room == null) {
-                log.warn("AI生成任务跳过: 房间不存在 roomNum={}", roomNum);
-                continue;
-            }
-            if (RoomStatusEnum.OCCUPIED.getCode().equals(room.getStatus())) {
-                log.warn("AI生成任务跳过: 房间入住中 roomNum={}", roomNum);
-                continue;
-            }
-
-            CleanTask task = new CleanTask();
-            task.setRoomId(room.getId());
-            task.setRoomNum(room.getRoomNum());
-            task.setStatus(CleanStatusEnum.PENDING_ASSIGN.getCode());
-            task.setCreateTime(LocalDateTime.now());
-            save(task);
-            count++;
-        }
-        return count;
+    public void acceptTask(Long id) {
+        CleanTask task = lock(id, ASSIGNED, true);
+        task.setStatus(IN_PROGRESS.getCode());
+        task.setStartTime(LocalDateTime.now(StayDates.ZONE));
+        updateById(task);
     }
 
-    private CleanTaskVO toVO(CleanTask task) {
-        CleanTaskVO vo = new CleanTaskVO();
-        vo.setId(task.getId());
-        vo.setRoomId(task.getRoomId());
-        vo.setRoomNum(task.getRoomNum());
-        vo.setCleanerId(task.getCleanerId());
-        vo.setStatus(task.getStatus());
-        vo.setStatusDesc(CleanStatusEnum.getDescByCode(task.getStatus()));
-        vo.setAssignTime(task.getAssignTime());
-        vo.setStartTime(task.getStartTime());
-        vo.setFinishTime(task.getFinishTime());
-        vo.setErrorDesc(task.getErrorDesc());
-        vo.setCreateTime(task.getCreateTime());
-
-        if (task.getCleanerId() != null) {
-            User cleaner = userService.getById(task.getCleanerId());
-            if (cleaner != null) {
-                vo.setCleanerName(cleaner.getUsername());
-            }
+    @Override
+    public void reportError(CleanTaskErrorDTO dto) {
+        CleanTask task = lock(dto.getTaskId(), IN_PROGRESS, true);
+        String reason = dto.getErrorDesc();
+        if (reason == null || reason.isBlank() || reason.length() > 255) {
+            throw new BusinessException(400, "请填写 1 至 255 字的异常说明");
         }
-        return vo;
+        task.setStatus(ERROR.getCode());
+        task.setErrorDesc(reason.strip());
+        updateById(task);
     }
 
-    private Page<CleanTaskVO> convertToVOPage(Page<CleanTask> page) {
-        if (page.getRecords().isEmpty()) {
-            return new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+    @Override
+    public void finishTask(Long id) {
+        CleanTask task = lock(id, IN_PROGRESS, true);
+        if (!rooms.lambdaUpdate().eq(Room::getId, task.getRoomId())
+                .eq(Room::getStatus, RoomStatusEnum.CLEANING.getCode())
+                .set(Room::getStatus, RoomStatusEnum.FREE.getCode()).update()) {
+            throw new BusinessException(409, "房态已变更，请联系前台");
         }
+        task.setStatus(FINISHED.getCode());
+        task.setFinishTime(LocalDateTime.now(StayDates.ZONE));
+        updateById(task);
+    }
 
-        Set<Long> cleanerIds = page.getRecords().stream()
-                .map(CleanTask::getCleanerId)
-                .filter(id -> id != null)
-                .collect(Collectors.toSet());
-        Map<Long, String> cleanerNameMap = Map.of();
-        if (!cleanerIds.isEmpty()) {
-            cleanerNameMap = userService.listByIds(cleanerIds).stream()
-                    .collect(Collectors.toMap(User::getId, u -> u.getUsername() != null ? u.getUsername() : ""));
-        }
+    @Override
+    public Page<CleanTaskVO> myTasks(PageQuery query, Integer status) {
+        Long user = UserContext.getUserId();
+        if (user == null) throw new BusinessException(401, "请先登录");
+        return page(query, status, user);
+    }
 
-        Map<Long, String> finalCleanerNameMap = cleanerNameMap;
-        Page<CleanTaskVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
-        voPage.setRecords(page.getRecords().stream().map(t -> {
-            CleanTaskVO vo = toVO(t);
-            vo.setCleanerName(finalCleanerNameMap.getOrDefault(t.getCleanerId(), ""));
-            return vo;
-        }).toList());
-        return voPage;
+    @Override
+    public Page<CleanTaskVO> page(PageQuery query, Integer status, Long cleanerId) {
+        Page<CleanTask> tasks = lambdaQuery().eq(status != null, CleanTask::getStatus, status)
+                .eq(cleanerId != null, CleanTask::getCleanerId, cleanerId)
+                .orderByDesc(CleanTask::getId).page(new Page<>(Math.max(1, query.getPageNum()),
+                        Math.min(100, Math.max(1, query.getPageSize()))));
+        Page<CleanTaskVO> result = new Page<>(tasks.getCurrent(), tasks.getSize(), tasks.getTotal());
+        result.setRecords(enrich(tasks.getRecords()));
+        return result;
+    }
+
+    private List<CleanTaskVO> enrich(List<CleanTask> tasks) {
+        if (tasks.isEmpty()) return List.of();
+        Map<Long,CleanTaskVO> views = new HashMap<>();
+        tasks.forEach(task -> {
+            CleanTaskVO view = new CleanTaskVO();
+            BeanUtils.copyProperties(task, view);
+            view.setStatusDesc(CleanStatusEnum.getDescByCode(task.getStatus()));
+            views.put(task.getId(), view);
+        });
+        String placeholders = String.join(",", Collections.nCopies(tasks.size(), "?"));
+        db.query("""
+            SELECT c.id,r.floor,h.name,u.username FROM clean_task c JOIN room r ON c.room_id=r.id
+            JOIN hotel h ON h.id=r.hotel_id LEFT JOIN user u ON u.id=c.cleaner_id
+            WHERE c.id IN (""" + placeholders + ")", rs -> {
+                CleanTaskVO view = views.get(rs.getLong(1));
+                view.setFloor(rs.getInt(2));
+                view.setHotelName(rs.getString(3));
+                view.setCleanerName(rs.getString(4));
+            }, views.keySet().toArray());
+        return tasks.stream().map(t -> views.get(t.getId())).toList();
     }
 }

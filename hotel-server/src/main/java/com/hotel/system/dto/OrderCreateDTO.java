@@ -1,7 +1,6 @@
 package com.hotel.system.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
@@ -16,12 +15,10 @@ public class OrderCreateDTO {
     private Long roomTypeId;
 
     @NotNull(message = "入住日期不能为空")
-    @Future(message = "入住日期必须是未来日期")
     @Schema(description = "入住日期", example = "2026-05-10")
     private LocalDate checkIn;
 
     @NotNull(message = "退房日期不能为空")
-    @Future(message = "退房日期必须是未来日期")
     @Schema(description = "退房日期", example = "2026-05-12")
     private LocalDate checkOut;
 

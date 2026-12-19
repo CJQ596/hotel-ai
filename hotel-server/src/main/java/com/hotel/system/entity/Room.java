@@ -13,6 +13,8 @@ public class Room {
 
     @TableId(type = IdType.AUTO)
     private Long id;
+    private Integer isDeleted;
+    private Long hotelId;
 
     //房间类型ID
     private Long roomTypeId;

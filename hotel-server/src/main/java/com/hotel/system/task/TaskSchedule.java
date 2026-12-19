@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component;
 
 @Slf4j
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+        prefix = "app.jobs", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class TaskSchedule {
 
     @Autowired
@@ -25,14 +27,6 @@ public class TaskSchedule {
     @Scheduled(fixedDelay = 1000 * 60)
     public void closeUnPayOrder() {
         roomOrderService.processTimeoutOrders();
-    }
-
-    /**
-     * 每天凌晨自动完结到期订单、释放房间
-     */
-    @Scheduled(cron = "0 30 0 * * ?")
-    public void autoFinishExpiredOrder() {
-        log.info("定时任务执行：凌晨自动完结到期订单、释放房间");
     }
 
     /**

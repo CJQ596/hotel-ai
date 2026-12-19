@@ -12,39 +12,22 @@ import com.hotel.system.mapper.UserMemberMapper;
 import com.hotel.system.service.CouponService;
 import com.hotel.system.service.MemberPointsService;
 import com.hotel.system.service.PointsRecordService;
-import com.hotel.system.util.LockUtil;
 import com.hotel.system.util.RedisUtil;
 import com.hotel.system.vo.MemberInfoVO;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RLock;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.Collections;
 import java.util.List;
 
 @Slf4j
 @Service
 public class MemberPointsServiceImpl implements MemberPointsService {
 
-    private static final String POINTS_KEY_PREFIX = "user:points:";
     private static final String DISCOUNT_KEY_PREFIX = "hotel:member:discount:";
-    private static final String LOCK_KEY_PREFIX = "member:points:";
-
-    private static final String LUA_DEDUCT_POINTS =
-            "local key = KEYS[1] " +
-            "local points = tonumber(ARGV[1]) " +
-            "local current = redis.call('get', key) " +
-            "if not current then return -1 end " +
-            "current = tonumber(current) " +
-            "if current < points then return 0 end " +
-            "redis.call('decrby', key, points) " +
-            "return 1";
 
     @Autowired
     private UserMemberMapper userMemberMapper;
@@ -55,171 +38,61 @@ public class MemberPointsServiceImpl implements MemberPointsService {
     @Autowired
     private CouponService couponService;
     @Autowired
-    private LockUtil lockUtil;
-    @Autowired
     private RedisUtil redisUtil;
-    @Autowired
-    private StringRedisTemplate stringRedisTemplate;
-
-    // ==================== 获取积分 ====================
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional
     public void earnPoints(Long userId, int points, String remark) {
-        if (points <= 0) return;
-
-        String lockKey = LOCK_KEY_PREFIX + "earn:" + userId;
-        RLock lock = lockUtil.lock(lockKey, 10, 10, java.util.concurrent.TimeUnit.SECONDS);
-        try {
-            UserMember member = getOrCreateMember(userId);
-            member.setPoints(member.getPoints() + points);
-            member.setTotalPoints(member.getTotalPoints() + points);
-            member.setUpdateTime(LocalDateTime.now());
-            userMemberMapper.updateById(member);
-
-            PointsRecord record = new PointsRecord();
-            record.setUserId(userId);
-            record.setPoints(points);
-            record.setType(1);
-            record.setRemark(remark);
-            record.setCreateTime(LocalDateTime.now());
-            pointsRecordService.save(record);
-
-            syncPointsToRedis(userId, member.getPoints());
-
-            log.info("积分获取: userId={}, points={}, remark={}", userId, points, remark);
-        } finally {
-            lockUtil.unlock(lock);
-        }
-
-        checkAndUpgrade(userId);
+        if (points > 0) change(userId, points, points, remark);
     }
 
-    // ==================== 积分抵扣 ====================
-
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional
     public void deductPoints(Long userId, int points, String remark) {
-        if (points <= 0) return;
-
-        String pointsKey = POINTS_KEY_PREFIX + userId;
-        if (!redisUtil.hasKey(pointsKey)) {
-            initPointsToRedis(userId);
-        }
-
-        DefaultRedisScript<Long> script = new DefaultRedisScript<>(LUA_DEDUCT_POINTS, Long.class);
-        Long result = stringRedisTemplate.execute(script, Collections.singletonList(pointsKey), String.valueOf(points));
-
-        if (result == null || result == -1) {
-            throw new BusinessException("积分未初始化，请稍后重试");
-        }
-        if (result == 0) {
-            throw new BusinessException("可用积分不足");
-        }
-
-        try {
-            UserMember member = getOrCreateMember(userId);
-            member.setPoints(member.getPoints() - points);
-            member.setUpdateTime(LocalDateTime.now());
-            userMemberMapper.updateById(member);
-
-            PointsRecord record = new PointsRecord();
-            record.setUserId(userId);
-            record.setPoints(-points);
-            record.setType(2);
-            record.setRemark(remark);
-            record.setCreateTime(LocalDateTime.now());
-            pointsRecordService.save(record);
-
-            log.info("积分抵扣: userId={}, points={}, remark={}", userId, points, remark);
-        } catch (Exception e) {
-            stringRedisTemplate.opsForValue().increment(pointsKey, points);
-            log.error("积分抵扣DB写入失败，已回补Redis: userId={}, points={}", userId, points, e);
-            throw new BusinessException("积分抵扣失败，已退还积分");
-        }
+        if (points > 0) change(userId, -points, 0, remark);
     }
 
-    // ==================== 积分补偿 ====================
-
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void refundPoints(Long userId, int points, String remark) {
-        if (points <= 0) return;
-
-        String lockKey = LOCK_KEY_PREFIX + "refund:" + userId;
-        RLock lock = lockUtil.lock(lockKey, 10, 10, java.util.concurrent.TimeUnit.SECONDS);
-        try {
-            UserMember member = getOrCreateMember(userId);
-            member.setPoints(member.getPoints() + points);
-            if (remark != null && remark.contains("退款")) {
-                member.setTotalPoints(member.getTotalPoints() - points);
-            }
-            member.setUpdateTime(LocalDateTime.now());
-            userMemberMapper.updateById(member);
-
-            PointsRecord record = new PointsRecord();
-            record.setUserId(userId);
-            record.setPoints(points);
-            record.setType(4);
-            record.setRemark(remark);
-            record.setCreateTime(LocalDateTime.now());
-            pointsRecordService.save(record);
-
-            syncPointsToRedis(userId, member.getPoints());
-
-            log.info("积分补偿: userId={}, points={}, remark={}", userId, points, remark);
-        } finally {
-            lockUtil.unlock(lock);
-        }
+    @Transactional
+    public void reversePayment(Long userId, int used, int earned, String orderNo) {
+        change(userId, used - earned, -earned, "退款退回抵扣 " + used + "，收回赠送 " + earned + "，" + orderNo);
     }
 
-    // ==================== 积分兑换代金券 ====================
+    // 余额、成长值、流水随业务事务一起提交或回滚。
+    private void change(Long userId, int delta, int growth, String remark) {
+        UserMember member = getOrCreateMember(userId);
+        if (member.getPoints() + delta < 0 || member.getTotalPoints() + growth < 0) {
+            throw new BusinessException(409, "积分不足，若已使用赠送积分请联系前台");
+        }
+        member.setPoints(member.getPoints() + delta);
+        member.setTotalPoints(member.getTotalPoints() + growth);
+        member.setUpdateTime(LocalDateTime.now());
+        userMemberMapper.updateById(member);
+        PointsRecord record = new PointsRecord();
+        record.setUserId(userId);
+        record.setPoints(delta);
+        record.setType(delta < 0 ? 2 : 1);
+        record.setRemark(remark);
+        record.setCreateTime(LocalDateTime.now());
+        pointsRecordService.save(record);
+        if (growth != 0) checkAndUpgrade(userId);
+    }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional
     public void exchangeCoupon(Long userId, int points, int couponType) {
-        if (points < POINTS_PER_YUAN) {
-            throw new BusinessException("至少需要" + POINTS_PER_YUAN + "积分才能兑换");
+        if (points < POINTS_PER_YUAN || (couponType != 1 && couponType != 2)) {
+            throw new BusinessException(400, "请核对兑换积分及券类型");
         }
-
-        String lockKey = LOCK_KEY_PREFIX + "exchange:" + userId;
-        RLock lock = lockUtil.lock(lockKey, 10, 10, java.util.concurrent.TimeUnit.SECONDS);
-        try {
-            UserMember member = getOrCreateMember(userId);
-            if (member.getPoints() < points) {
-                throw new BusinessException("可用积分不足");
-            }
-
-            member.setPoints(member.getPoints() - points);
-            member.setUpdateTime(LocalDateTime.now());
-            userMemberMapper.updateById(member);
-
-            PointsRecord record = new PointsRecord();
-            record.setUserId(userId);
-            record.setPoints(-points);
-            record.setType(2);
-            record.setRemark("兑换" + (couponType == 1 ? "代金券" : "升房券"));
-            record.setCreateTime(LocalDateTime.now());
-            pointsRecordService.save(record);
-
-            BigDecimal couponAmount = BigDecimal.valueOf(points)
-                    .divide(BigDecimal.valueOf(POINTS_PER_YUAN), 2, java.math.RoundingMode.DOWN);
-
-            Coupon coupon = new Coupon();
-            coupon.setUserId(userId);
-            coupon.setCouponType(couponType);
-            coupon.setAmount(couponAmount);
-            coupon.setStatus(1);
-            coupon.setExpireTime(LocalDateTime.now().plusDays(30));
-            coupon.setCreateTime(LocalDateTime.now());
-            couponService.save(coupon);
-
-            syncPointsToRedis(userId, member.getPoints());
-
-            log.info("积分兑换: userId={}, points={}, couponType={}, amount={}", userId, points, couponType, couponAmount);
-        } finally {
-            lockUtil.unlock(lock);
-        }
+        deductPoints(userId, points, couponType == 1 ? "兑换代金券" : "兑换升房券");
+        Coupon coupon = new Coupon();
+        coupon.setUserId(userId);
+        coupon.setCouponType(couponType);
+        coupon.setAmount(BigDecimal.valueOf(points, 2));
+        coupon.setStatus(1);
+        coupon.setExpireTime(LocalDateTime.now().plusDays(30));
+        coupon.setCreateTime(LocalDateTime.now());
+        couponService.save(coupon);
     }
 
     // ==================== 年度过期处理 ====================
@@ -228,7 +101,7 @@ public class MemberPointsServiceImpl implements MemberPointsService {
     @Transactional(rollbackFor = Exception.class)
     public int processAnnualExpiration(int batchSize) {
         LambdaQueryWrapper<UserMember> wrapper = new LambdaQueryWrapper<>();
-        wrapper.gt(UserMember::getPoints, 0).last("limit " + batchSize);
+        wrapper.gt(UserMember::getPoints, 0).last("limit " + batchSize + " FOR UPDATE");
 
         List<UserMember> list = userMemberMapper.selectList(wrapper);
         int totalExpired = 0;
@@ -249,7 +122,6 @@ public class MemberPointsServiceImpl implements MemberPointsService {
             record.setCreateTime(LocalDateTime.now());
             pointsRecordService.save(record);
 
-            syncPointsToRedis(member.getUserId(), 0);
             totalExpired += expiredPoints;
 
             log.info("积分过期: userId={}, expiredPoints={}", member.getUserId(), expiredPoints);
@@ -263,7 +135,9 @@ public class MemberPointsServiceImpl implements MemberPointsService {
 
     @Override
     public MemberInfoVO getMemberInfo(Long userId) {
-        UserMember member = getOrCreateMember(userId);
+        UserMember member = userMemberMapper.selectOne(new LambdaQueryWrapper<UserMember>()
+                .eq(UserMember::getUserId, userId));
+        if (member == null) member = getOrCreateMember(userId);
         MemberLevel level = memberLevelMapper.selectById(member.getLevelId());
 
         MemberInfoVO vo = new MemberInfoVO();
@@ -319,6 +193,7 @@ public class MemberPointsServiceImpl implements MemberPointsService {
     // ==================== 升级检查 ====================
 
     @Override
+    @Transactional
     public void checkAndUpgrade(Long userId) {
         UserMember member = getOrCreateMember(userId);
 
@@ -345,47 +220,12 @@ public class MemberPointsServiceImpl implements MemberPointsService {
 
     @Override
     public void initUserMember(Long userId) {
-        LambdaQueryWrapper<UserMember> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(UserMember::getUserId, userId);
-        if (userMemberMapper.selectOne(wrapper) == null) {
-            UserMember member = new UserMember();
-            member.setUserId(userId);
-            member.setLevelId(1L);
-            member.setPoints(0);
-            member.setTotalPoints(0);
-            member.setUpdateTime(LocalDateTime.now());
-            userMemberMapper.insert(member);
-        }
-        initPointsToRedis(userId);
+        userMemberMapper.ensureMember(userId);
     }
-
-    // ==================== 内部方法 ====================
 
     private UserMember getOrCreateMember(Long userId) {
-        LambdaQueryWrapper<UserMember> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(UserMember::getUserId, userId);
-        UserMember member = userMemberMapper.selectOne(wrapper);
-        if (member == null) {
-            member = new UserMember();
-            member.setUserId(userId);
-            member.setLevelId(1L);
-            member.setPoints(0);
-            member.setTotalPoints(0);
-            member.setUpdateTime(LocalDateTime.now());
-            userMemberMapper.insert(member);
-        }
-        return member;
-    }
-
-    private void initPointsToRedis(Long userId) {
-        String key = POINTS_KEY_PREFIX + userId;
-        if (!redisUtil.hasKey(key)) {
-            UserMember member = getOrCreateMember(userId);
-            stringRedisTemplate.opsForValue().set(key, String.valueOf(member.getPoints()));
-        }
-    }
-
-    private void syncPointsToRedis(Long userId, int points) {
-        stringRedisTemplate.opsForValue().set(POINTS_KEY_PREFIX + userId, String.valueOf(points));
+        userMemberMapper.ensureMember(userId);
+        return userMemberMapper.selectOne(new LambdaQueryWrapper<UserMember>()
+                .eq(UserMember::getUserId, userId).last("FOR UPDATE"));
     }
 }

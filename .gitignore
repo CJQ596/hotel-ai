@@ -1,70 +1,27 @@
-HELP.md
-
-# Maven
+# 构建与依赖
 target/
-.mvn/wrapper/maven-wrapper.jar
-!**/src/main/**/target/
-!**/src/test/**/target/
-
-# Gradle
-.gradle
-build/
-!**/src/main/**/build/
-!**/src/test/**/build/
-
-### STS ###
-.apt_generated
-.classpath
-.factorypath
-.project
-.settings
-.springBeans
-.sts4-cache
-
-### IntelliJ IDEA ###
-.idea
-*.iws
-*.iml
-*.ipr
-
-### NetBeans ###
-/nbproject/private/
-/nbbuild/
-/dist/
-/nbdist/
-/.nb-gradle/
-
-# 敏感配置文件（包含真实密钥）
-application-local.yml
-application-dev.yml
-**/src/main/resources/application-local.yml
-**/src/main/resources/application-dev.yml
-.env
-.env.*
-
-# 本地文件存储目录（file.storage.type=local 时的上传产物）
-uploads/
-**/uploads/
-
-### VS Code ###
-.vscode/
-
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-
-# Node / Vue
 node_modules/
 dist/
-.env.local
-.env.*.local
+*.log
 
-# 上传文件
-/uploads/
-hotel-server/uploads/
+# 编辑器与本机工具
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.claude/
+.workbuddy/
 
-# 本地敏感配置（.yaml 兼容）
+# 环境与私有配置
+.env
+.env.*
+!.env.example
+*.local
+application-local.yml
 application-local.yaml
+application-dev.yml
+application-dev.yaml
+
+# 运行时文件
+uploads/

@@ -13,6 +13,7 @@ public class Hotel {
 
     @TableId(type = IdType.AUTO)
     private Long id;
+    private Integer isDeleted;
 
     //酒店名称
     private String name;

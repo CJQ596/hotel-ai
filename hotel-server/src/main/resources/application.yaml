@@ -29,9 +29,9 @@ spring:
   # Redis配置
   data:
     redis:
-      host: localhost
-      port: 6379
-      database: 0
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DATABASE:0}
       timeout: 5000
 
   # 文件上传配置
@@ -49,7 +49,7 @@ mybatis-plus:
   global-config:
     db-config:
       id-type: auto
-      logic-delete-field: is_deleted
+      logic-delete-field: isDeleted
       logic-delete-value: 1
       logic-not-delete-value: 0
 
@@ -74,8 +74,8 @@ file:
 knife4j:
   enable: true
   openapi:
-    title: 酒店预订系统 · 库存一致性改造与 AI 服务集成
-    description: 酒店预定、点餐、权限、AI服务
+    title: 栖程酒店 API
+    description: 酒店预定、点餐、权限
     email: 3084418590@qq.com
     concat: JossanNine
     version: 1.0.0

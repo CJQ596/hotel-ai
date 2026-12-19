@@ -24,8 +24,8 @@ public class CleanerCleanController {
     @Operation(summary = "获取我的任务列表")
     @RequiresPerm("clean:task:my")
     @GetMapping("/task/my")
-    public R<Page<CleanTaskVO>> myTasks(PageQuery pageQuery) {
-        Page<CleanTaskVO> page = cleanTaskService.myTasks(pageQuery);
+    public R<Page<CleanTaskVO>> myTasks(PageQuery pageQuery, @RequestParam(required = false) Integer status) {
+        Page<CleanTaskVO> page = cleanTaskService.myTasks(pageQuery, status);
         return R.success(page);
     }
 

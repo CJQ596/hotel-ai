@@ -5,7 +5,6 @@ import com.hotel.system.annotation.LogRecord;
 import com.hotel.system.annotation.RequiresPerm;
 import com.hotel.system.common.PageQuery;
 import com.hotel.system.common.R;
-import com.hotel.system.dto.AiCleanGenerateDTO;
 import com.hotel.system.dto.CleanTaskAssignDTO;
 import com.hotel.system.dto.CleanTaskCreateDTO;
 import com.hotel.system.service.CleanTaskService;
@@ -58,14 +57,5 @@ public class AdminCleanController {
                                      @RequestParam(required = false) Long cleanerId) {
         Page<CleanTaskVO> page = cleanTaskService.page(pageQuery, status, cleanerId);
         return R.success(page);
-    }
-
-    @Operation(summary = "AI自动生成清扫任务（预留）")
-    @LogRecord("AI生成清扫任务")
-    @RequiresPerm("clean:task:ai")
-    @PostMapping("/ai-generate")
-    public R<String> aiGenerate(@RequestBody AiCleanGenerateDTO dto) {
-        int count = cleanTaskService.aiGenerateTasks(dto);
-        return R.success("成功生成 " + count + " 条清扫任务");
     }
 }

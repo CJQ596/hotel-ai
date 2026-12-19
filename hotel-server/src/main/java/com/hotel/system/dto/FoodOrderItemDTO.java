@@ -13,6 +13,8 @@ public class FoodOrderItemDTO {
     @Schema(description = "商品ID", example = "1")
     private Long productId;
 
+    @NotNull
+    @jakarta.validation.constraints.Max(99)
     @Min(value = 1, message = "数量至少为1")
     @Schema(description = "购买数量", example = "2", defaultValue = "1")
     private Integer count = 1;

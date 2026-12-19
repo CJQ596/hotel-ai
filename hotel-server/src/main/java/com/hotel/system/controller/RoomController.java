@@ -6,6 +6,7 @@ import com.hotel.system.annotation.RequiresPerm;
 import com.hotel.system.common.PageQuery;
 import com.hotel.system.common.R;
 import com.hotel.system.entity.Room;
+import com.hotel.system.booking.RoomCapacityService;
 import com.hotel.system.service.RoomService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,6 +22,9 @@ public class RoomController {
 
     @Autowired
     private RoomService roomService;
+
+    @Autowired
+    private RoomCapacityService capacity;
 
     @RequiresPerm("room:manage")
     @Operation(summary = "分页获取房间列表")
@@ -48,7 +52,7 @@ public class RoomController {
     @Operation(summary = "新增房间")
     @PostMapping("/save")
     public R<Void> save(@RequestBody Room room){
-        roomService.save(room);
+        capacity.save(room, true);
         return R.success();
     }
 
@@ -56,7 +60,7 @@ public class RoomController {
     @Operation(summary = "修改房间")
     @PutMapping("/update")
     public R<Void> update(@RequestBody Room room){
-        roomService.updateById(room);
+        capacity.save(room, false);
         return R.success();
     }
 
@@ -64,7 +68,7 @@ public class RoomController {
     @Operation(summary = "删除房间")
     @DeleteMapping("/delete/{id}")
     public R<Void> delete(@PathVariable Long id){
-        roomService.removeById(id);
+        capacity.remove(List.of(id));
         return R.success();
     }
 
@@ -72,10 +76,11 @@ public class RoomController {
     @Operation(summary = "批量删除房间")
     @DeleteMapping("/batchDelete")
     public R<Void> delete(@RequestBody List<Long> ids){
-        roomService.removeByIds(ids);
+        capacity.remove(ids);
         return R.success();
     }
 
+    @RequiresPerm("room:manage")
     @Operation(summary = "通过房间类型id查询房间")
     @GetMapping("/list/byTypeId")
     public R<List<Room>> listByTypeId(Long roomTypeId){

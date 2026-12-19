@@ -17,6 +17,8 @@ public class FoodOrder {
 
     private Long userId;
 
+    private Long roomOrderId;
+
     private String roomNum;
 
     private BigDecimal totalPrice;
@@ -29,7 +31,11 @@ public class FoodOrder {
 
     private LocalDateTime payTime;
 
-    private Integer deliveryTime;
+    /**
+     * 预计送达分钟数，对应列 estimate_minutes。
+     * 注意：对外 VO 仍叫 deliveryTime，避免改动前端契约。
+     */
+    private Integer estimateMinutes;
 
     private LocalDateTime createTime;
 

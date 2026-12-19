@@ -4,22 +4,24 @@ import com.hotel.system.common.BusinessException;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hotel.system.common.R;
 import com.hotel.system.entity.Hotel;
-import com.hotel.system.entity.Room;
 import com.hotel.system.entity.RoomType;
 import com.hotel.system.service.HotelService;
-import com.hotel.system.service.RoomService;
+import com.hotel.system.service.RoomInventoryService;
 import com.hotel.system.service.RoomTypeService;
+import com.hotel.system.vo.RoomAvailabilityVO;
 import com.hotel.system.vo.RoomTypeDetailVO;
 import com.hotel.system.vo.RoomTypeVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -34,16 +36,18 @@ public class UserRoomTypeController {
     private RoomTypeService roomTypeService;
 
     @Autowired
-    private RoomService roomService;
-
-    @Autowired
     private HotelService hotelService;
 
-    @Operation(summary = "房型列表（可按出租类型筛选、价格排序）")
+    @Autowired
+    private RoomInventoryService roomInventoryService;
+
+    @Operation(summary = "房型列表（可按出租类型筛选、价格排序；传日期则返回该区间可订量）")
     @GetMapping("/list")
     public R<List<RoomTypeVO>> list(
             @RequestParam(required = false) String rentType,
-            @RequestParam(required = false, defaultValue = "price_asc") String sort) {
+            @RequestParam(required = false, defaultValue = "price_asc") String sort,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
 
         LambdaQueryWrapper<RoomType> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(RoomType::getStatus, 1);
@@ -64,6 +68,11 @@ public class UserRoomTypeController {
         // 批量查酒店名称
         Map<Long, String> hotelNameMap = buildHotelNameMap(typeList);
 
+        // 带日期时按真实日库存算可订量；不带日期时退化为可售房间总数
+        typeList.removeIf(type -> !hotelNameMap.containsKey(type.getHotelId()));
+        Map<Long, Integer> remainMap = roomInventoryService.minRemainBatch(
+                typeList.stream().map(RoomType::getId).toList(), checkIn, checkOut);
+
         for (RoomType type : typeList) {
             RoomTypeVO vo = new RoomTypeVO();
             vo.setId(type.getId());
@@ -76,19 +85,22 @@ public class UserRoomTypeController {
             vo.setRentType(type.getRentType());
             vo.setCoverImage(type.getCoverImage());
             vo.setIntro(type.getIntro());
-            vo.setAvailableCount(countAvailableRooms(type.getId()));
+            vo.setAvailableCount(remainMap.getOrDefault(type.getId(), 0));
             voList.add(vo);
         }
 
         return R.success(voList);
     }
 
-    @Operation(summary = "房型详情（含空闲房间号、评论数、评分均值）")
+    @Operation(summary = "房型详情（可选日期，返回该区间可订量与逐日库存）")
     @GetMapping("/detail/{id}")
-    public R<RoomTypeDetailVO> detail(@PathVariable Long id) {
+    public R<RoomTypeDetailVO> detail(
+            @PathVariable Long id,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
         RoomType type = roomTypeService.getById(id);
-        if (type == null || type.getStatus() != 1) {
-            throw new BusinessException("房型不存在或已下架");
+        if (type == null || !Integer.valueOf(1).equals(type.getStatus())) {
+            throw new BusinessException(404, "房型不存在或已下架");
         }
 
         RoomTypeDetailVO vo = new RoomTypeDetailVO();
@@ -106,13 +118,16 @@ public class UserRoomTypeController {
         vo.setCoverImage(type.getCoverImage());
         vo.setIntro(type.getIntro());
 
-        LambdaQueryWrapper<Room> roomWrapper = new LambdaQueryWrapper<>();
-        roomWrapper.eq(Room::getRoomTypeId, id).eq(Room::getStatus, 1);
-        List<Room> availableRooms = roomService.list(roomWrapper);
-        vo.setAvailableCount(availableRooms.size());
-        vo.setRoomNums(availableRooms.stream()
-                .map(Room::getRoomNum)
-                .collect(Collectors.toList()));
+        if (hotel == null || !Integer.valueOf(1).equals(hotel.getStatus())) {
+            throw new BusinessException(404, "酒店暂停营业");
+        }
+        if (checkIn != null || checkOut != null) {
+            RoomAvailabilityVO availability = roomInventoryService.availability(id, checkIn, checkOut);
+            vo.setAvailableCount(availability.getMinAvailable());
+            vo.setDays(availability.getDays());
+        } else {
+            vo.setAvailableCount(roomInventoryService.countSellableRooms(id));
+        }
 
         // 评论数和评分暂为 0（Step 10 评论模块完成后回填）
         vo.setCommentCount(0);
@@ -121,10 +136,21 @@ public class UserRoomTypeController {
         return R.success(vo);
     }
 
-    private int countAvailableRooms(Long roomTypeId) {
-        LambdaQueryWrapper<Room> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Room::getRoomTypeId, roomTypeId).eq(Room::getStatus, 1);
-        return (int) roomService.count(wrapper);
+    @Operation(summary = "查询房型在指定日期区间的逐日库存")
+    @GetMapping("/availability")
+    public R<RoomAvailabilityVO> availability(
+            @RequestParam Long roomTypeId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
+        RoomType type = roomTypeService.getById(roomTypeId);
+        if (type == null || !Integer.valueOf(1).equals(type.getStatus())) {
+            throw new BusinessException(404, "房型不存在或已下架");
+        }
+        Hotel hotel = hotelService.getById(type.getHotelId());
+        if (hotel == null || !Integer.valueOf(1).equals(hotel.getStatus())) {
+            throw new BusinessException(404, "酒店暂停营业");
+        }
+        return R.success(roomInventoryService.availability(roomTypeId, checkIn, checkOut));
     }
 
     private Map<Long, String> buildHotelNameMap(List<RoomType> typeList) {
@@ -136,7 +162,7 @@ public class UserRoomTypeController {
             return Map.of();
         }
         List<Hotel> hotels = hotelService.listByIds(hotelIds);
-        return hotels.stream()
+        return hotels.stream().filter(hotel -> Integer.valueOf(1).equals(hotel.getStatus()))
                 .collect(Collectors.toMap(Hotel::getId, Hotel::getName));
     }
 }

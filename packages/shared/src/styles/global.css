@@ -1,0 +1,108 @@
+:root {
+  --display: Georgia, 'Songti SC', 'STSong', 'SimSun', serif;
+  --el-color-primary: #176052;
+  --el-color-primary-light-3: #3b796b;
+  --el-color-primary-light-5: #6d9e93;
+  --el-color-primary-light-7: #c6ded6;
+  --el-color-primary-light-9: #edf5f1;
+  --el-color-primary-dark-2: #123f38;
+  --brand: #164b43;
+  --brand-light: #327164;
+  --bg: #f7f7f1;
+  --text: #1f2937;
+  --muted: #63716f;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif;
+}
+
+.app-shell {
+  min-height: 100%;
+}
+
+.app-header {
+  padding-inline: max(20px, (100vw - 1148px)/2);
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  background: #fff;
+  border-bottom: 1px solid #e5e7eb;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--brand);
+  letter-spacing: 0.5px;
+}
+
+.nav {
+  flex: 1;
+  border-bottom: none !important;
+}
+
+.user-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.app-main {
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+.page-title {
+  margin: 0 0 16px;
+  font-size: 22px;
+  color: var(--brand);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.price {
+  color: #9d531f;
+  font-weight: 700;
+}
+
+a { color: var(--brand); }
+@media (max-width: 720px) {
+  .app-header { padding: 0 12px; gap: 8px; }
+  .app-header .username, .app-header .brand svg { display: none; }
+  .app-header .brand { font-size: 16px; white-space: nowrap; }
+  .app-header .el-menu--horizontal .el-menu-item { padding: 0 7px; font-size: 13px; }
+  .app-header .el-button { padding: 6px; }
+  .app-main { padding: 12px; }
+  .app-header .el-menu--horizontal .el-menu-item { padding: 0 5px; }
+  .app-header .el-menu { min-width: 0; }
+  .app-header .brand { font-size: 15px; }
+  .el-message-box { max-width: 92vw; }
+}

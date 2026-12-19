@@ -17,6 +17,9 @@ public class RoomTypeDetailVO extends RoomTypeVO {
     @Schema(description = "评分均值(1-5)")
     private Double avgScore;
 
-    @Schema(description = "该房型下空闲房间号列表")
+    @Schema(description = "房号列表（容量参考，下单不锁定具体房号）")
     private List<String> roomNums;
+
+    @Schema(description = "所选日期的逐日库存，未传日期时为空")
+    private List<RoomAvailabilityVO.DayStock> days;
 }

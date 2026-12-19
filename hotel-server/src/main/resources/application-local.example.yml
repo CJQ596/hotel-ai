@@ -1,23 +1,17 @@
-# 本地开发配置模板
-# 复制本文件为 application-local.yml 后填入真实值；application-local.yml 已被 .gitignore 忽略
+# 复制到 hotel-server/config/application-local.yml，由 Spring Boot 在运行时加载
+server:
+  address: 127.0.0.1
 jwt:
-  secret: CHANGE_ME_AT_LEAST_48_BYTES_LONG
-
+  secret: ${JWT_SECRET}
 hotel:
   security:
-    # 必须是 Base64 编码的 16 字节密钥
-    aes-key: CHANGE_ME_BASE64_16BYTES
-    aes-iv: CHANGE_ME_BASE64_16BYTES
-
+    aes-key: ${AES_KEY}
+    aes-iv: ${AES_IV}
 spring:
   datasource:
-    password: CHANGE_ME
-
-mybatis-plus:
-  configuration:
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
-
-logging:
-  level:
-    com.hotel.system: debug
-    org.springframework.web: debug
+    password: ${DB_PASSWORD}
+app:
+  demo:
+    enabled: true
+  auth:
+    demo-code: "123456"

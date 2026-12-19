@@ -12,9 +12,6 @@ import java.time.LocalDateTime;
 @Schema(description = "订单详情VO")
 public class OrderDetailVO extends OrderVO {
 
-    @Schema(description = "酒店名称")
-    private String hotelName;
-
     @Schema(description = "顾客姓名")
     private String customerName;
 

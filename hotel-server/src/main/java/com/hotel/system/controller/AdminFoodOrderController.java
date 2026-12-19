@@ -51,7 +51,7 @@ public class AdminFoodOrderController {
             vo.setPayStatusDesc(order.getPayStatus() == 1 ? "已支付" : "未支付");
             vo.setOrderStatus(order.getOrderStatus());
             vo.setOrderStatusDesc(FoodOrderStatus.getDescByCode(order.getOrderStatus()));
-            vo.setDeliveryTime(order.getDeliveryTime());
+            vo.setDeliveryTime(order.getEstimateMinutes());
             vo.setCreateTime(order.getCreateTime());
             return vo;
         }).toList());

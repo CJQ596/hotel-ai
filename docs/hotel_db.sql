@@ -1,43 +1,8 @@
--- ============================================================================
---  IntelliHotel · 酒店预订系统 —— 数据库定义
---  版本 3.0 / 2026-11-19 · utf8mb4 · InnoDB · Asia/Shanghai
--- ============================================================================
---
---  【定位】
---  这是「按正确性设计」的目标 schema，不是旧代码的兼容补丁。
---  旧版（与当前后端匹配）保留在 docs/hotel_db.legacy.sql。
---
---  【落地前必须同步修改的后端代码】—— 不改这三处，应用启动即报 Unknown column
---    1. entity/User.java                 删除 role 字段（列已移除，权限统一走 RBAC）
---    2. JwtUtil / PermissionInterceptor  移除 role 相关签发与"管理员短路"判断
---    3. entity/FoodOrder.java            delivery_time → estimateMinutes
---  另外 entity 里用到 is_deleted 的类需要 @TableLogic 才能让全局逻辑删除生效。
---
---  【设计原则】
---    · 物理状态与库存状态分离：room.status 只表示房间此刻的物理状态，
---      可售量由 room_type_inventory 按日表达，占用由 order_room_hold 按日表达
---    · 配额扣减靠 DB 条件更新（booked < total），不依赖分布式锁
---    · 金额一律 DECIMAL，禁止浮点
---    · 删除统一用 is_deleted；status 只承载业务状态
---    · 业务主键（order_no）保持唯一并作为跨表引用键
---
---  ⚠️ 本脚本含 DROP TABLE，仅用于初始化/重置，重复执行会清空数据。
--- ============================================================================
-
+-- 栖程酒店 · MySQL 8 空库初始化。请先选择独立空库，遇错立即停止。
+-- 不切换数据库，不删除表。现有 hotel_db 无需执行。
 SET NAMES utf8mb4;
-SET FOREIGN_KEY_CHECKS = 0;
 SET TIME_ZONE = '+08:00';
 
-CREATE DATABASE IF NOT EXISTS `hotel_db`
-    DEFAULT CHARACTER SET utf8mb4
-    COLLATE utf8mb4_general_ci;
-USE `hotel_db`;
-
-
--- ============================================================================
--- 1. 酒店
--- ============================================================================
-DROP TABLE IF EXISTS `hotel`;
 CREATE TABLE `hotel` (
   `id`          bigint       NOT NULL AUTO_INCREMENT,
   `name`        varchar(100) NOT NULL COMMENT '酒店名称',
@@ -58,7 +23,6 @@ CREATE TABLE `hotel` (
 -- ============================================================================
 -- 2. 房型
 -- ============================================================================
-DROP TABLE IF EXISTS `room_type`;
 CREATE TABLE `room_type` (
   `id`          bigint        NOT NULL AUTO_INCREMENT,
   `hotel_id`    bigint        NOT NULL,
@@ -86,7 +50,6 @@ CREATE TABLE `room_type` (
 --  status 仅表示「此刻的物理状态」，不表示「是否被预订」。
 --  千万不要用 room.status 表达预订占用 —— 那会让一间房被未来的订单永久锁死。
 -- ============================================================================
-DROP TABLE IF EXISTS `room`;
 CREATE TABLE `room` (
   `id`           bigint      NOT NULL AUTO_INCREMENT,
   `hotel_id`     bigint      NOT NULL,
@@ -119,7 +82,6 @@ CREATE TABLE `room` (
 --  影响行数 = 0 表示该日已满，整单回滚。这是防超卖的唯一真源，
 --  Redis 只能作为读缓存，不能作为扣减依据。
 -- ============================================================================
-DROP TABLE IF EXISTS `room_type_inventory`;
 CREATE TABLE `room_type_inventory` (
   `id`           bigint   NOT NULL AUTO_INCREMENT,
   `room_type_id` bigint   NOT NULL,
@@ -141,7 +103,6 @@ CREATE TABLE `room_type_inventory` (
 --
 --  不设 role 列。角色一律通过 user_role 关联，避免"两套真源"打架。
 -- ============================================================================
-DROP TABLE IF EXISTS `user`;
 CREATE TABLE `user` (
   `id`           bigint       NOT NULL AUTO_INCREMENT,
   `phone`        varchar(20)  NOT NULL COMMENT '手机号（登录账号）',
@@ -163,7 +124,6 @@ CREATE TABLE `user` (
 --  verify_status: 1未认证 2已认证 3审核中
 --  id_card_no 必须是 AES 密文
 -- ============================================================================
-DROP TABLE IF EXISTS `user_identity`;
 CREATE TABLE `user_identity` (
   `id`            bigint       NOT NULL AUTO_INCREMENT,
   `user_id`       bigint       NOT NULL,
@@ -185,7 +145,6 @@ CREATE TABLE `user_identity` (
 -- ============================================================================
 -- 7. 角色
 -- ============================================================================
-DROP TABLE IF EXISTS `role`;
 CREATE TABLE `role` (
   `id`          bigint       NOT NULL AUTO_INCREMENT,
   `role_name`   varchar(50)  NOT NULL,
@@ -201,7 +160,6 @@ CREATE TABLE `role` (
 -- 8. 权限（树形）
 --  perm_key 必须与代码 @RequiresPerm 的值完全一致
 -- ============================================================================
-DROP TABLE IF EXISTS `permission`;
 CREATE TABLE `permission` (
   `id`          bigint       NOT NULL AUTO_INCREMENT,
   `perm_name`   varchar(50)  NOT NULL,
@@ -217,7 +175,6 @@ CREATE TABLE `permission` (
 -- ============================================================================
 -- 9. 用户-角色
 -- ============================================================================
-DROP TABLE IF EXISTS `user_role`;
 CREATE TABLE `user_role` (
   `id`      bigint NOT NULL AUTO_INCREMENT,
   `user_id` bigint NOT NULL,
@@ -235,7 +192,6 @@ CREATE TABLE `user_role` (
 -- ============================================================================
 -- 10. 角色-权限
 -- ============================================================================
-DROP TABLE IF EXISTS `role_permission`;
 CREATE TABLE `role_permission` (
   `id`      bigint NOT NULL AUTO_INCREMENT,
   `role_id` bigint NOT NULL,
@@ -255,16 +211,15 @@ CREATE TABLE `role_permission` (
 --
 --  order_status: 1待支付 2已支付待确认 3已确认 4入住中 5已完成 6已取消 7已退款
 --  pay_status:   0未支付 1已支付 2已退款
---  room_id 在支付后分配，下单阶段可为空。
+--  room_id 在入住时分配，下单阶段可为空。
 --  一间房的状态变化由入住/退房驱动，不由下单驱动。
 -- ============================================================================
-DROP TABLE IF EXISTS `room_order`;
 CREATE TABLE `room_order` (
   `id`           bigint        NOT NULL AUTO_INCREMENT,
   `order_no`     varchar(50)   NOT NULL COMMENT '业务主键',
   `user_id`      bigint        NOT NULL,
   `room_type_id` bigint        NOT NULL,
-  `room_id`      bigint        DEFAULT NULL COMMENT '分配房间，支付后写入',
+  `room_id`      bigint        DEFAULT NULL COMMENT '分配房间，入住时写入',
   `rent_type`    varchar(20)   NOT NULL DEFAULT '日租',
   `check_in`     date          NOT NULL,
   `check_out`    date          NOT NULL,
@@ -298,7 +253,6 @@ CREATE TABLE `room_order` (
 --  一行 = 一个订单占用某房型的某一天。退订按行回滚 booked，
 --  天然支持"订 1 晚"与"订 3 晚"的差异，也天然支持任意日期区间。
 -- ============================================================================
-DROP TABLE IF EXISTS `order_room_hold`;
 CREATE TABLE `order_room_hold` (
   `id`           bigint      NOT NULL AUTO_INCREMENT,
   `order_no`     varchar(50) NOT NULL,
@@ -323,7 +277,6 @@ CREATE TABLE `order_room_hold` (
 --  points_used 存积分数，不是金额。
 --  transaction_id 唯一，作为支付回调幂等键。
 -- ============================================================================
-DROP TABLE IF EXISTS `payment`;
 CREATE TABLE `payment` (
   `id`             bigint        NOT NULL AUTO_INCREMENT,
   `order_no`       varchar(50)   NOT NULL,
@@ -354,7 +307,6 @@ CREATE TABLE `payment` (
 --  一个订单可登记多位住客（家庭/团组），故不设 uk_order_no。
 --  customer_id_card 一律密文，与 user_identity 保持同等保护级别。
 -- ============================================================================
-DROP TABLE IF EXISTS `hotel_customer`;
 CREATE TABLE `hotel_customer` (
   `id`               bigint       NOT NULL AUTO_INCREMENT,
   `order_no`         varchar(50)  NOT NULL,
@@ -381,7 +333,6 @@ CREATE TABLE `hotel_customer` (
 -- ============================================================================
 -- 15. 会员等级
 -- ============================================================================
-DROP TABLE IF EXISTS `member_level`;
 CREATE TABLE `member_level` (
   `id`          bigint       NOT NULL AUTO_INCREMENT,
   `level_name`  varchar(50)  NOT NULL,
@@ -395,7 +346,6 @@ CREATE TABLE `member_level` (
 -- ============================================================================
 -- 16. 用户会员
 -- ============================================================================
-DROP TABLE IF EXISTS `user_member`;
 CREATE TABLE `user_member` (
   `id`           bigint   NOT NULL AUTO_INCREMENT,
   `user_id`      bigint   NOT NULL,
@@ -418,7 +368,6 @@ CREATE TABLE `user_member` (
 --  type: 1订单获得 2兑换消耗 3年度过期 4退款退回(增加)
 --  注意：4 是"退回"，points 为正数
 -- ============================================================================
-DROP TABLE IF EXISTS `points_record`;
 CREATE TABLE `points_record` (
   `id`          bigint       NOT NULL AUTO_INCREMENT,
   `user_id`     bigint       NOT NULL,
@@ -437,7 +386,6 @@ CREATE TABLE `points_record` (
 -- ============================================================================
 -- 18. 优惠券
 -- ============================================================================
-DROP TABLE IF EXISTS `coupon`;
 CREATE TABLE `coupon` (
   `id`          bigint        NOT NULL AUTO_INCREMENT,
   `user_id`     bigint        NOT NULL,
@@ -459,7 +407,6 @@ CREATE TABLE `coupon` (
 -- 19. 评论
 --  一单一评；删除用 is_deleted，status 表示是否被隐藏
 -- ============================================================================
-DROP TABLE IF EXISTS `comment`;
 CREATE TABLE `comment` (
   `id`           bigint        NOT NULL AUTO_INCREMENT,
   `order_no`     varchar(50)   NOT NULL COMMENT '评价来源订单',
@@ -488,7 +435,6 @@ CREATE TABLE `comment` (
 -- ============================================================================
 -- 20. 评论回复 / 追评
 -- ============================================================================
-DROP TABLE IF EXISTS `comment_reply`;
 CREATE TABLE `comment_reply` (
   `id`            bigint       NOT NULL AUTO_INCREMENT,
   `comment_id`    bigint       NOT NULL,
@@ -510,7 +456,6 @@ CREATE TABLE `comment_reply` (
 -- ============================================================================
 -- 21. 评论点赞
 -- ============================================================================
-DROP TABLE IF EXISTS `comment_like`;
 CREATE TABLE `comment_like` (
   `id`          bigint   NOT NULL AUTO_INCREMENT,
   `comment_id`  bigint   NOT NULL,
@@ -529,7 +474,6 @@ CREATE TABLE `comment_like` (
 -- ============================================================================
 -- 22. 评论举报
 -- ============================================================================
-DROP TABLE IF EXISTS `comment_report`;
 CREATE TABLE `comment_report` (
   `id`            bigint       NOT NULL AUTO_INCREMENT,
   `comment_id`    bigint       NOT NULL,
@@ -557,7 +501,6 @@ CREATE TABLE `comment_report` (
 -- ============================================================================
 -- 23. 收藏
 -- ============================================================================
-DROP TABLE IF EXISTS `collect`;
 CREATE TABLE `collect` (
   `id`           bigint      NOT NULL AUTO_INCREMENT,
   `user_id`      bigint      NOT NULL,
@@ -578,7 +521,6 @@ CREATE TABLE `collect` (
 -- ============================================================================
 -- 24. 收藏标签
 -- ============================================================================
-DROP TABLE IF EXISTS `collect_tag`;
 CREATE TABLE `collect_tag` (
   `id`          bigint      NOT NULL AUTO_INCREMENT,
   `user_id`     bigint      NOT NULL,
@@ -594,7 +536,6 @@ CREATE TABLE `collect_tag` (
 -- ============================================================================
 -- 25. 点餐商品
 -- ============================================================================
-DROP TABLE IF EXISTS `food_product`;
 CREATE TABLE `food_product` (
   `id`          bigint        NOT NULL AUTO_INCREMENT,
   `name`        varchar(100)  NOT NULL,
@@ -615,11 +556,11 @@ CREATE TABLE `food_product` (
 -- 26. 点餐订单
 --  delivery_time 已改名为 estimate_minutes（预计配送分钟数）
 -- ============================================================================
-DROP TABLE IF EXISTS `food_order`;
 CREATE TABLE `food_order` (
   `id`               bigint        NOT NULL AUTO_INCREMENT,
   `order_no`         varchar(50)   NOT NULL,
   `user_id`          bigint        NOT NULL,
+  `room_order_id`    bigint DEFAULT NULL COMMENT '关联在住订单',
   `room_num`         varchar(20)   NOT NULL,
   `total_price`      decimal(10,2) NOT NULL COMMENT '原价',
   `pay_price`        decimal(10,2) NOT NULL COMMENT '实付',
@@ -643,7 +584,6 @@ CREATE TABLE `food_order` (
 -- ============================================================================
 -- 27. 点餐订单明细（商品信息以快照为准，商品删除不影响历史）
 -- ============================================================================
-DROP TABLE IF EXISTS `food_order_item`;
 CREATE TABLE `food_order_item` (
   `id`            bigint        NOT NULL AUTO_INCREMENT,
   `order_no`      varchar(50)   NOT NULL,
@@ -666,7 +606,6 @@ CREATE TABLE `food_order_item` (
 -- 28. 保洁任务
 --  status: 1待分配 2已分配 3进行中 4已完成 5异常
 -- ============================================================================
-DROP TABLE IF EXISTS `clean_task`;
 CREATE TABLE `clean_task` (
   `id`          bigint       NOT NULL AUTO_INCREMENT,
   `room_id`     bigint       NOT NULL,
@@ -692,7 +631,6 @@ CREATE TABLE `clean_task` (
 -- ============================================================================
 -- 29. 操作日志（不建外键：日志必须在用户删除后仍可追溯）
 -- ============================================================================
-DROP TABLE IF EXISTS `sys_log`;
 CREATE TABLE `sys_log` (
   `id`             bigint       NOT NULL AUTO_INCREMENT,
   `user_id`        bigint       DEFAULT NULL,
@@ -709,8 +647,6 @@ CREATE TABLE `sys_log` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='操作日志';
 
 
--- 旧的 ai_report 表已移除：代码中无 entity/mapper，属死表。
--- AI 模块落地时再建，届时带上 trace_id、人工确认状态、回写结果字段。
 
 
 -- ============================================================================
@@ -754,7 +690,7 @@ INSERT INTO `permission` (`id`, `perm_name`, `perm_key`, `parent_id`) VALUES
 (4, '餐饮与保洁', 'service', 0),
 (5, '评论社区',   'comment', 0);
 
--- 叶子权限：与代码中 @RequiresPerm 的 15 个 key 一一对应
+-- 叶子权限：与代码中 @RequiresPerm 的 14 个 key 一一对应
 INSERT INTO `permission` (`id`, `perm_name`, `perm_key`, `parent_id`) VALUES
 (6,  '用户管理',     'system:user:manage',   1),
 (7,  '角色权限管理', 'system:role:manage',   1),
@@ -768,7 +704,6 @@ INSERT INTO `permission` (`id`, `perm_name`, `perm_key`, `parent_id`) VALUES
 (15, '住客管理',     'customer:manage',      3),
 (16, '餐饮管理',     'food:manage',          4),
 (17, '保洁任务管理', 'clean:task:manage',    4),
-(18, 'AI 生成清扫',  'clean:task:ai',        4),
 (19, '我的保洁任务', 'clean:task:my',        4),
 (20, '评论管理',     'comment:manage',       5);
 
@@ -786,19 +721,3 @@ INSERT INTO `role_permission` (`role_id`, `perm_id`) VALUES (3, 19);
 -- 运营管理员
 INSERT INTO `role_permission` (`role_id`, `perm_id`) VALUES
 (4, 12), (4, 16), (4, 20);
-
-
--- ============================================================================
---  首个管理员的创建步骤（系统不预置用户，密码是 BCrypt 密文，无法写死）
---
---   1) 调 POST /api/user/login?phone=13800000000&code=123456 完成自动注册
---   2) 执行（把 1 换成你的 user.id）：
---
---        INSERT INTO `user_role` (`user_id`, `role_id`) VALUES (1, 1);
---
---   3) 之后该用户即拥有全部 20 项权限，管理端接口全部可用。
---      注意：本 schema 已删除 user.role 列，因此旧代码的"role=3 直接放行"
---      短路逻辑必须一并移除，否则会读到不存在的列而报错。
--- ============================================================================
-
-SET FOREIGN_KEY_CHECKS = 1;
