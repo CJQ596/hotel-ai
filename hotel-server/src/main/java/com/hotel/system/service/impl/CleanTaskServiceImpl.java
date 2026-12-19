@@ -6,7 +6,6 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hotel.system.common.PageQuery;
-import com.hotel.system.dto.AiCleanGenerateDTO;
 import com.hotel.system.dto.CleanTaskAssignDTO;
 import com.hotel.system.dto.CleanTaskCreateDTO;
 import com.hotel.system.dto.CleanTaskErrorDTO;
@@ -264,39 +263,6 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
         if (!update(uw)) {
             throw new BusinessException("任务状态已变更，请刷新后重试");
         }
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public int aiGenerateTasks(AiCleanGenerateDTO dto) {
-        List<String> roomNums = dto.getRoomNums();
-        if (roomNums == null || roomNums.isEmpty()) {
-            return 0;
-        }
-
-        int count = 0;
-        for (String roomNum : roomNums) {
-            LambdaQueryWrapper<Room> roomWp = new LambdaQueryWrapper<>();
-            roomWp.eq(Room::getRoomNum, roomNum);
-            Room room = roomService.getOne(roomWp);
-            if (room == null) {
-                log.warn("AI生成任务跳过: 房间不存在 roomNum={}", roomNum);
-                continue;
-            }
-            if (RoomStatusEnum.OCCUPIED.getCode().equals(room.getStatus())) {
-                log.warn("AI生成任务跳过: 房间入住中 roomNum={}", roomNum);
-                continue;
-            }
-
-            CleanTask task = new CleanTask();
-            task.setRoomId(room.getId());
-            task.setRoomNum(room.getRoomNum());
-            task.setStatus(CleanStatusEnum.PENDING_ASSIGN.getCode());
-            task.setCreateTime(LocalDateTime.now());
-            save(task);
-            count++;
-        }
-        return count;
     }
 
     private CleanTaskVO toVO(CleanTask task) {

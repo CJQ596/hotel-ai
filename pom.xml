@@ -14,8 +14,8 @@
     <artifactId>IntelliHotel</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <packaging>pom</packaging>
-    <name>IntelliHotel</name>
-    <description>IntelliHotel — 智能酒店管理系统（多模块父项目）</description>
+    <name>Qicheng Hotel</name>
+    <description>栖程酒店 · Qicheng Hotel</description>
 
     <modules>
         <module>hotel-server</module>

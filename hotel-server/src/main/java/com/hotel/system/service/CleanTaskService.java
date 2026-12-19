@@ -3,7 +3,6 @@ package com.hotel.system.service;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.hotel.system.common.PageQuery;
-import com.hotel.system.dto.AiCleanGenerateDTO;
 import com.hotel.system.dto.CleanTaskAssignDTO;
 import com.hotel.system.dto.CleanTaskCreateDTO;
 import com.hotel.system.dto.CleanTaskErrorDTO;
@@ -27,6 +26,4 @@ public interface CleanTaskService extends IService<CleanTask> {
     void reportError(CleanTaskErrorDTO dto);
 
     void reassignTask(CleanTaskAssignDTO dto);
-
-    int aiGenerateTasks(AiCleanGenerateDTO dto);
 }

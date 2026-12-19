@@ -50,7 +50,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>前置：本机 Docker 处于运行状态（Testcontainers 需要拉取 mysql:8.0 / redis:7-alpine）。
  */
 @SpringBootTest
-class BookingInventoryTest {
+class BookingInventoryIT {
 
     /** 每个测试用例自建的房型容量 */
     private static final int CAPACITY = 10;
@@ -71,23 +71,36 @@ class BookingInventoryTest {
             new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
                     .withExposedPorts(6379);
 
-    static {
-        // 必须在 Spring 上下文启动前完成：建表 + 起 Redis
-        MYSQL.start();
-        REDIS.start();
-        initSchema();
-    }
-
     @DynamicPropertySource
     static void overrideProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
+        String schema = System.getenv("HOTEL_TEST_SCHEMA");
+        if (schema == null) {
+            MYSQL.start();
+            REDIS.start();
+            registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
+            registry.add("spring.datasource.username", MYSQL::getUsername);
+            registry.add("spring.datasource.password", MYSQL::getPassword);
+            registry.add("spring.data.redis.host", REDIS::getHost);
+            registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+            initSchema(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+        } else {
+            if (!schema.matches("hotel_test_[a-f0-9]{32}")) {
+                throw new IllegalArgumentException("仅允许使用临时测试库");
+            }
+            String url = "jdbc:mysql://localhost:3306/" + schema
+                    + "?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai";
+            String password = System.getenv("DB_PASSWORD");
+            initSchema(url + "&allowMultiQueries=true", "root", password);
+            registry.add("spring.datasource.url", () -> url);
+            registry.add("spring.datasource.username", () -> "root");
+            registry.add("spring.datasource.password", () -> password);
+            registry.add("spring.data.redis.database", () -> 15);
+            registry.add("spring.data.redis.host", () -> "localhost");
+            registry.add("spring.data.redis.port", () -> 6379);
+        }
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "20");
-
-        registry.add("spring.data.redis.host", REDIS::getHost);
-        registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
-
+        registry.add("app.demo.enabled", () -> true);
+        registry.add("app.auth.demo-code", () -> "123456");
         registry.add("jwt.secret", () -> "intellihotel-test-secret-key-must-be-long-enough-48b");
         registry.add("hotel.security.aes-key", () -> "MDEyMzQ1Njc4OWFiY2RlZg==");
         registry.add("hotel.security.aes-iv", () -> "MDEyMzQ1Njc4OWFiY2RlZg==");
@@ -336,18 +349,13 @@ class BookingInventoryTest {
 
     // ==================== schema 初始化 ====================
 
-    private static void initSchema() {
+    private static void initSchema(String url, String username, String password) {
         Path schema = locateSchema();
-        try {
-            String raw = Files.readString(schema, StandardCharsets.UTF_8);
-            // 容器已建好 hotel_db，这里去掉建库与 USE 语句
-            String sql = raw
-                    .replaceAll("(?is)CREATE\\s+DATABASE[^;]*;", "")
-                    .replaceAll("(?is)USE\\s+`?hotel_db`?\\s*;", "");
-            try (Connection conn = DriverManager.getConnection(
-                    MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
-                 Statement st = conn.createStatement()) {
-                st.execute(sql);
+        try (Connection conn = DriverManager.getConnection(url, username, password);
+             Statement st = conn.createStatement()) {
+            st.execute(Files.readString(schema, StandardCharsets.UTF_8));
+            while (st.getMoreResults() || st.getUpdateCount() != -1) {
+                // Consume all statements, including errors from later seed inserts.
             }
         } catch (Exception e) {
             throw new IllegalStateException("初始化测试库失败，schema=" + schema, e);
