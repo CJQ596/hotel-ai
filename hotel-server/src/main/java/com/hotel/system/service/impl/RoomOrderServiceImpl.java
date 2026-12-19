@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hotel.system.common.BusinessException;
 import com.hotel.system.dto.OrderCreateDTO;
 import com.hotel.system.entity.MemberLevel;
+import com.hotel.system.entity.Hotel;
 import com.hotel.system.entity.OrderRoomHold;
 import com.hotel.system.entity.Payment;
 import com.hotel.system.entity.Room;
@@ -126,8 +127,8 @@ public class RoomOrderServiceImpl
                 .eq(RoomType::getId, dto.getRoomTypeId()).eq(RoomType::getStatus, 1)
                 .last("FOR SHARE").one();
         if (roomType == null || !hotelService.lambdaQuery()
-                .eq(com.hotel.system.entity.Hotel::getId, roomType.getHotelId())
-                .eq(com.hotel.system.entity.Hotel::getStatus, 1).exists()) {
+                .eq(Hotel::getId, roomType.getHotelId())
+                .eq(Hotel::getStatus, 1).exists()) {
             throw new BusinessException(404, "房型不存在或已下架");
         }
 
@@ -386,12 +387,13 @@ public class RoomOrderServiceImpl
 
     @Override
     public Page<OrderVO> pageUserOrders(Long userId, int pageNum, int pageSize, Integer orderStatus) {
+        if (pageNum < 1 || pageSize < 1 || pageSize > 100) throw new BusinessException("分页参数无效");
         LambdaQueryWrapper<RoomOrder> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(RoomOrder::getUserId, userId);
         if (orderStatus != null) {
             wrapper.eq(RoomOrder::getOrderStatus, orderStatus);
         }
-        wrapper.orderByDesc(RoomOrder::getCreateTime);
+        wrapper.orderByDesc(RoomOrder::getCreateTime, RoomOrder::getId);
 
         Page<RoomOrder> page = new Page<>(pageNum, pageSize);
         Page<RoomOrder> result = this.page(page, wrapper);
@@ -400,20 +402,8 @@ public class RoomOrderServiceImpl
     }
 
     @Override
-    public Page<OrderVO> pageAllOrders(int pageNum, int pageSize, Integer orderStatus, String orderNo) {
-        LambdaQueryWrapper<RoomOrder> wrapper = new LambdaQueryWrapper<>();
-        if (orderStatus != null) {
-            wrapper.eq(RoomOrder::getOrderStatus, orderStatus);
-        }
-        if (orderNo != null && !orderNo.isEmpty()) {
-            wrapper.like(RoomOrder::getOrderNo, orderNo);
-        }
-        wrapper.orderByDesc(RoomOrder::getCreateTime);
-
-        Page<RoomOrder> page = new Page<>(pageNum, pageSize);
-        Page<RoomOrder> result = this.page(page, wrapper);
-
-        return convertToOrderVOPage(result);
+    public Page<OrderVO> pageAllOrders(Page<RoomOrder> page, LambdaQueryWrapper<RoomOrder> filters) {
+        return convertToOrderVOPage(this.page(page, filters));
     }
 
     @Override
@@ -422,7 +412,7 @@ public class RoomOrderServiceImpl
         if (order == null) throw new BusinessException(404, "订单不存在");
 
         RoomType roomType = roomTypeService.getById(order.getRoomTypeId());
-        com.hotel.system.entity.Hotel hotel = null;
+        Hotel hotel = null;
         if (roomType != null) {
             hotel = hotelService.getById(roomType.getHotelId());
         }
@@ -562,8 +552,11 @@ public class RoomOrderServiceImpl
 
         Map<Long, String> phoneMap = userMapper.selectBatchIds(userIds).stream()
                 .collect(Collectors.toMap(User::getId, User::getPhone));
-        Map<Long, String> typeNameMap = roomTypeService.listByIds(typeIds).stream()
-                .collect(Collectors.toMap(RoomType::getId, RoomType::getTypeName));
+        Map<Long, RoomType> types = roomTypeService.listByIds(typeIds).stream()
+                .collect(Collectors.toMap(RoomType::getId, type -> type));
+        List<Long> hotelIds = types.values().stream().map(RoomType::getHotelId).distinct().toList();
+        Map<Long, String> hotels = hotelIds.isEmpty() ? Map.of() : hotelService.listByIds(hotelIds).stream()
+                .collect(Collectors.toMap(Hotel::getId, Hotel::getName));
         Map<Long, String> roomNumMap = roomIds.isEmpty()
                 ? Collections.emptyMap()
                 : roomService.listByIds(roomIds).stream()
@@ -574,7 +567,11 @@ public class RoomOrderServiceImpl
             OrderVO vo = new OrderVO();
             fillOrderVO(vo, o);
             vo.setPhone(phoneMap.getOrDefault(o.getUserId(), ""));
-            vo.setTypeName(typeNameMap.getOrDefault(o.getRoomTypeId(), ""));
+            RoomType type = types.get(o.getRoomTypeId());
+            if (type != null) {
+                vo.setTypeName(type.getTypeName());
+                vo.setHotelName(hotels.get(type.getHotelId()));
+            }
             if (o.getRoomId() != null) {
                 vo.setRoomNum(roomNumMap.getOrDefault(o.getRoomId(), ""));
             }
@@ -603,5 +600,6 @@ public class RoomOrderServiceImpl
         vo.setPayTime(o.getPayTime());
         vo.setCancelTime(o.getCancelTime());
         vo.setCreateTime(o.getCreateTime());
+        vo.setUpdateTime(o.getUpdateTime());
     }
 }

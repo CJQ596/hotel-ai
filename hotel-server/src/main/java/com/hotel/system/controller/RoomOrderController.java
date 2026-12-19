@@ -7,6 +7,7 @@ import com.hotel.system.annotation.RequiresPerm;
 import com.hotel.system.common.PageQuery;
 import com.hotel.system.common.R;
 import com.hotel.system.entity.RoomOrder;
+import com.hotel.system.vo.OrderVO;
 import com.hotel.system.service.RoomOrderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -35,7 +36,7 @@ public class RoomOrderController {
     @RequiresPerm("order:manage")
     @Operation(summary = "订单高级条件分页查询")
     @GetMapping("/page")
-    public R<Page<RoomOrder>> page(
+    public R<Page<OrderVO>> page(
             PageQuery pageQuery,
             @RequestParam(required = false) String orderNo,
             @RequestParam(required = false) Long roomTypeId,
@@ -45,6 +46,9 @@ public class RoomOrderController {
             @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") @RequestParam(required = false) LocalDateTime createTimeStart,
             @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") @RequestParam(required = false) LocalDateTime createTimeEnd
     ) {
+        if (pageQuery.getPageNum() < 1 || pageQuery.getPageSize() < 1 || pageQuery.getPageSize() > 100) {
+            throw new BusinessException("分页参数无效");
+        }
         Page<RoomOrder> page = new Page<>(pageQuery.getPageNum(), pageQuery.getPageSize());
         LambdaQueryWrapper<RoomOrder> wrapper = new LambdaQueryWrapper<>();
 
@@ -55,10 +59,9 @@ public class RoomOrderController {
         wrapper.le(checkInEnd != null, RoomOrder::getCheckIn, checkInEnd);
         wrapper.ge(createTimeStart != null, RoomOrder::getCreateTime, createTimeStart);
         wrapper.le(createTimeEnd != null, RoomOrder::getCreateTime, createTimeEnd);
-        wrapper.orderByDesc(RoomOrder::getCreateTime);
+        wrapper.orderByDesc(RoomOrder::getCreateTime, RoomOrder::getId);
 
-        Page<RoomOrder> pageResult = roomOrderService.page(page, wrapper);
-        return R.success(pageResult);
+        return R.success(roomOrderService.pageAllOrders(page, wrapper));
     }
 
     @RequiresPerm("order:manage")

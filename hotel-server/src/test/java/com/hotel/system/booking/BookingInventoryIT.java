@@ -424,6 +424,49 @@ class BookingInventoryIT {
                 .andExpect(jsonPath("$.code").value(401));
     }
 
+    @Test
+    void deletedRoomsAreExcludedAndPagingIsBounded() {
+        jdbc.update("UPDATE room SET is_deleted=1 WHERE room_type_id=? LIMIT 1", roomTypeId);
+        assertThat(inventoryService.countSellableRooms(roomTypeId)).isEqualTo(CAPACITY - 1);
+        LocalDate day = LocalDate.now(StayDates.ZONE);
+        Long last = book(day, 1);
+        var page = roomOrderService.pageUserOrders(userId, 1, 1, null);
+        assertThat(page.getRecords()).hasSize(1);
+        assertThat(page.getRecords().get(0).getId()).isEqualTo(last);
+        assertThat(page.getRecords().get(0).getHotelName()).isNotBlank();
+        assertThat(page.getTotal()).isEqualTo(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM room_order WHERE user_id=?", Long.class, userId));
+        assertThatThrownBy(() -> roomOrderService.pageUserOrders(userId, 1, -1, null))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void concurrentArrivalsReceiveDifferentRooms() throws Exception {
+        LocalDate date = LocalDate.now(StayDates.ZONE);
+        Long first = book(date, 1);
+        Long second = book(date, 1);
+        roomOrderService.payOrder(first, userId);
+        roomOrderService.payOrder(second, userId);
+        var pool = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            List<Future<Long>> arrivals = new ArrayList<>();
+            for (Long id : List.of(first, second)) {
+                arrivals.add(pool.submit(() -> {
+                    start.await();
+                    stays.checkIn(id, List.of(new Guest("住客", "13900000002",
+                            id.equals(first) ? "110000200001010003" : "110000200001010004")));
+                    return roomOrderService.getById(id).getRoomId();
+                }));
+            }
+            start.countDown();
+            assertThat(arrivals.get(0).get(15, TimeUnit.SECONDS)).isNotNull()
+                    .isNotEqualTo(arrivals.get(1).get(15, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     // ==================== 辅助 ====================
 
     private OrderCreateDTO order(LocalDate checkIn, LocalDate checkOut) {

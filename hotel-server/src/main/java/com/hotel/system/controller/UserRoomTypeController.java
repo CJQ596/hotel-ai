@@ -99,7 +99,7 @@ public class UserRoomTypeController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
         RoomType type = roomTypeService.getById(id);
-        if (type == null || type.getStatus() != 1) {
+        if (type == null || !Integer.valueOf(1).equals(type.getStatus())) {
             throw new BusinessException(404, "房型不存在或已下架");
         }
 
@@ -143,8 +143,12 @@ public class UserRoomTypeController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
         RoomType type = roomTypeService.getById(roomTypeId);
-        if (type == null || type.getStatus() != 1) {
+        if (type == null || !Integer.valueOf(1).equals(type.getStatus())) {
             throw new BusinessException(404, "房型不存在或已下架");
+        }
+        Hotel hotel = hotelService.getById(type.getHotelId());
+        if (hotel == null || !Integer.valueOf(1).equals(hotel.getStatus())) {
+            throw new BusinessException(404, "酒店暂停营业");
         }
         return R.success(roomInventoryService.availability(roomTypeId, checkIn, checkOut));
     }

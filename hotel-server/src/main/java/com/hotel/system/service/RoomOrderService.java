@@ -1,6 +1,7 @@
 package com.hotel.system.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.hotel.system.dto.OrderCreateDTO;
 import com.hotel.system.entity.RoomOrder;
@@ -27,7 +28,7 @@ public interface RoomOrderService extends IService<RoomOrder> {
 
     Page<OrderVO> pageUserOrders(Long userId, int pageNum, int pageSize, Integer orderStatus);
 
-    Page<OrderVO> pageAllOrders(int pageNum, int pageSize, Integer orderStatus, String orderNo);
+    Page<OrderVO> pageAllOrders(Page<RoomOrder> page, LambdaQueryWrapper<RoomOrder> filters);
 
     OrderDetailVO getOrderDetail(Long orderId);
 
