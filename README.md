@@ -1,37 +1,55 @@
 # 栖程酒店 · Qicheng Hotel
 
-Vue 3 与 Spring Boot 3 前后端分离的酒店预订项目。游客按日期查房，住客下单和模拟支付，前台登记同行住客、分配房号并办理退房。项目保留原仓库地址和 Maven 坐标。
+栖程酒店是一套前后端分离的酒店预订系统。住客可以按日期查房、下单和模拟支付，前台可以查询订单、登记同行住客、分房和办理退房。
 
-![栖程酒店客房列表，使用演示数据](docs/rooms.png)
+[本地查房](http://127.0.0.1:5173/rooms) · [接口文档](http://127.0.0.1:8080/doc.html) · [架构与流程图](docs/architecture.md) · [OpenAPI 契约](docs/openapi.yaml)
 
-## 先看设计
+![栖程酒店房型列表，展示入住日期、酒店筛选、每晚价格和可订间数](docs/rooms.png)
 
-| 文档 | 用途 |
+## 功能
+
+| 使用者 | 可以做什么 |
 |---|---|
-| [重构方案](docs/REFACTOR.md) | 目录、依赖、组件图、ER 图、状态机、交易流程和回退 |
-| [需求与验收](docs/PRD.md) | 当前功能边界、行为与测试 |
-| [接口契约](docs/openapi.yaml) | 预订及前台的 20 条 OpenAPI 路径 |
-| [空库初始化](docs/hotel_db.sql) · [只读对账](docs/check-inventory.sql) | 29 张表与演示房型、占用和房态检查 |
-| [变更与已知限制](docs/重构评估与路线图.md) | 升级注意事项和后续工作 |
+| 游客 | 按酒店筛选、按价格排序，查看每晚余量。登录后返回原房型和日期 |
+| 住客 | 预订 1 至 30 晚，查看本人订单，支付或取消待支付订单 |
+| 前台 | 按订单号、状态或入住日期查找订单，登记 1 至 10 位住客，办理入住和退房 |
 
-## 本机启动
+系统按房型和日期扣减库存，**入住时分配具体房号**。例如周五入住、周日退房，只占用周五和周六两晚。任何一晚满房，整笔预订都会回滚。
 
-使用 JDK 17、Maven 3.9、Node.js 22、MySQL 8、Redis。以下 PowerShell 命令从仓库根目录运行。默认连接 localhost:3306/hotel_db 和 localhost:6379 的逻辑库 0。Redis 本地无需密码。数据库用户名默认为 root。
+> 本项目用于本地开发和演示。验证码登录和支付均为模拟功能。前台能查看全部酒店的订单，暂未接入真实短信、收款、退款和分店权限隔离。
 
-### 1. 检查数据库
+## 本地运行
 
-已有按日库存表的库直接执行只读检查。先检查第一组超时订单，再决定是否启动定时任务。其他结果集应为空。
+准备 JDK 17、Maven 3.9、Node.js 22、MySQL 8 和 Redis。启动 MySQL 与 Redis 后，在仓库根目录打开 PowerShell。
+
+| 服务 | 默认地址 | 说明 |
+|---|---|---|
+| MySQL | `localhost:3306` | 数据库 `hotel_db`，本地账号 `root` |
+| Redis | `localhost:6379` | 逻辑库 0，本地无密码 |
+| 后端 | `127.0.0.1:8080` | Spring Boot 3、MyBatis-Plus、JWT |
+| 前端 | `127.0.0.1:5173` | Vue 3、TypeScript、Vite、Pinia、Element Plus |
+
+### 1. 准备数据库
+
+**已有 `hotel_db`** 时跳过建表。若已包含 `room_type_inventory` 和 `order_room_hold`，可以先做只读检查。
 
 ```powershell
 mysql -h localhost -u root -p hotel_db -e "source docs/check-inventory.sql"
 ```
 
-仅全新环境需要创建空库并导入一次。脚本要求调用者选库，不含 DROP 和 USE。旧版缺表时先备份并在副本上迁移。
+第一组结果列出超时待支付订单。后三组用于排查间夜明细、库存和房号冲突。缺表或发现差异时，按[升级与回退说明](docs/architecture.md#升级与回退)核对数据。
+
+<details>
+<summary><strong>首次安装</strong> · 仅在没有 hotel_db 时执行</summary>
 
 ```powershell
 mysql -h localhost -u root -p -e "CREATE DATABASE hotel_db CHARACTER SET utf8mb4"
 mysql --default-character-set=utf8mb4 -h localhost -u root -p hotel_db -e "source docs/hotel_db.sql"
 ```
+
+[初始化脚本](docs/hotel_db.sql)创建 29 张表，写入 2 家酒店、3 个房型、5 间客房和基础角色。请勿在已有业务数据的库上重复执行。
+
+</details>
 
 ### 2. 启动后端
 
@@ -40,15 +58,15 @@ mysql --default-character-set=utf8mb4 -h localhost -u root -p hotel_db -e "sourc
 mvn -pl hotel-server spring-boot:run
 ```
 
-首次运行脚本会提示输入 MySQL 密码并生成本地密钥，已有 hotel-server/config/application-local.yml 时保持原样。旧项目升级要沿用原 JWT、AES 密钥和 IV。将原资源目录的本机配置复制到 hotel-server/config/，参照 [模板](hotel-server/src/main/resources/application-local.example.yml) 补充 server.address 和 app 配置。不要将真实凭据提交到 Git。
+[配置脚本](scripts/setup-local.ps1)首次运行时提示输入 MySQL 密码，并生成 `hotel-server/config/application-local.yml`。已有该文件时会保留原配置。需要手动配置时可参考[配置模板](hotel-server/src/main/resources/application-local.example.yml)。请保管好密钥，不要将本机配置提交到 Git。
 
-启动时使用 hotel-server 作为工作目录。后端为 [127.0.0.1:8080](http://127.0.0.1:8080/doc.html)，可以查看 [完整 API 定义](http://127.0.0.1:8080/v3/api-docs)。运行 JAR 时也要从 hotel-server 目录启动，以加载外部 config 目录。
+**接入历史库前先检查定时任务。** 默认每分钟扫描一次，自动取消超过 30 分钟的待支付订单并归还库存。在启动后端的终端中设置 `$env:APP_JOBS_ENABLED='false'` 可暂停定时任务。暂停期间超时订单仍占库存，无法继续支付。核对后设置 `$env:APP_JOBS_ENABLED='true'` 并重启后端即可恢复。
 
-默认每分钟扫描未支付订单。检查历史库时可在启动前设置 `$env:APP_JOBS_ENABLED='false'` 暂停所有定时任务。确认历史数据后设置 `$env:APP_JOBS_ENABLED='true'` 并重新启动。任务暂停期间到期订单无法支付，仍会占用库存，需手动取消或恢复任务。
+启动成功后可打开 [Knife4j](http://127.0.0.1:8080/doc.html) 或查看[完整 OpenAPI 定义](http://127.0.0.1:8080/v3/api-docs)。
 
-### 3. 启动网页
+### 3. 启动前端
 
-在另一个终端运行以下命令。
+另开一个 PowerShell 终端，从仓库根目录执行。
 
 ```powershell
 Set-Location hotel-frontend
@@ -56,37 +74,58 @@ npm.cmd ci
 npm.cmd run dev -- --host 127.0.0.1
 ```
 
-打开 [栖程酒店](http://127.0.0.1:5173/rooms)。本地 Vite 将 /gateway 转发至 127.0.0.1:8080。可用 HOTEL_API 指定开发代理目标。部署 dist 时配置同样的反向代理并移除 /gateway 前缀，或在构建时设置 VITE_API_BASE_URL。Vue Router 使用 history 模式，页面路由需回退至 index.html。
+浏览器打开 [客房列表](http://127.0.0.1:5173/rooms)。首次导入演示数据后应看到 3 个房型。后续启动时，如依赖未变化，可跳过 `npm.cmd ci`。
 
-## 走一遍预订流程
+## 体验预订和入住
 
-1. 列表选择酒店和日期，进入房型详情。当天演示入住可使用「今天 1 晚」。
-2. 点击「登录后预订」。输入演示手机号和本地 app.auth.demo-code。模板默认验证码为 `123456`，首次登录自动注册。使用虚构测试数据。仅在本机演示时开启 app.demo.enabled。
-3. 登录会返回原日期。点击「立即预订」，到我的订单查看应付金额。可取消待支付单，或点击支付并确认模拟支付。支付成功后显示待入住。
-4. 使用具备 order:manage 的账号登录前台管理。全新演示库没有默认管理员。先用另一个测试手机号登录，确认本人账号，再由数据库管理者执行以下 SQL。仅限空库种子角色，替换手机号后运行。
+1. 在房型详情选择「今天 1 晚」，点击「登录后预订」。这样当天就可以测试入住。
+2. 输入测试手机号和演示验证码。首次登录会注册普通用户。[模板](hotel-server/src/main/resources/application-local.example.yml)中的默认验证码为 `123456`，实际值以本机 `app.auth.demo-code` 为准。
+3. 提交预订后打开[我的订单](http://127.0.0.1:5173/orders)。可取消待支付订单，或完成模拟支付并记下订单号。
+4. 换用具备 `order:manage` 权限的账号进入[前台管理](http://127.0.0.1:5173/admin/orders)。查找订单，用虚构的住客信息办理入住。确认房号后办理退房，房间将进入待清扫状态。
+
+<details>
+<summary>新建演示库如何配置前台账号？</summary>
+
+演示库没有预设管理员。先用另一个测试手机号登录一次，再由数据库管理员在 `hotel_db` 中为该用户分配「前台操作员」角色。将下面的占位符替换为该测试手机号。
 
 ```sql
 INSERT INTO user_role (user_id, role_id)
-SELECT u.id, r.id FROM user u JOIN role r ON r.role_name = '前台操作员'
-WHERE u.phone = '替换为已注册的前台手机号' AND u.is_deleted = 0
-  AND NOT EXISTS (SELECT 1 FROM user_role ur WHERE ur.user_id = u.id AND ur.role_id = r.id);
+SELECT u.id, r.id
+FROM user u
+JOIN role r ON r.role_name = '前台操作员'
+WHERE u.phone = '替换为已注册的前台手机号'
+  AND u.is_deleted = 0
+  AND NOT EXISTS (
+      SELECT 1 FROM user_role ur
+      WHERE ur.user_id = u.id AND ur.role_id = r.id
+  );
 ```
 
-5. 重新登录前台账号。打开订单，登记 1 至 10 位住客，确认入住后查看酒店及房号。办理退房后房间进入待清扫。已有保洁任务完成或管理员核实清扫完成后恢复空闲。前台账号的订单权限覆盖全部酒店。
+退出并重新登录，导航栏会显示「前台管理」。请勿在公开环境开启固定验证码登录。
 
-## 测试与交付
+</details>
 
-```powershell
-# 不依赖外部服务的单元测试
-mvn test
-# 需要 MySQL root 临时建库权限和专用 Redis 逻辑库 15
-./scripts/test-local.ps1
-# 另一种方式，使用 Docker 的临时 MySQL 和 Redis
-mvn -pl hotel-server package '-Dtest=*Test,*IT'
-# 前端类型检查与打包
-npm.cmd --prefix hotel-frontend run build
-```
+## 测试与构建
 
-本地脚本只删除当次创建的随机测试库，Redis 测试使用独立逻辑库，不执行清库。GitHub Actions 在功能分支推送和面向 master 的拉取请求上执行容器测试及网页构建。完整验证范围见 [验收记录](docs/PRD.md)。
+以下命令均在仓库根目录执行。
 
-项目供本地开发演示。短信、真实收款、已支付退款和跨店数据隔离均未接入。演示登录与模拟支付默认依赖显式配置，不能将演示环境公开部署。
+| 目标 | 命令 |
+|---|---|
+| 日期规则单元测试 | `mvn test` |
+| 本地 MySQL 与 Redis 集成测试 | `./scripts/test-local.ps1` |
+| 使用 Docker 运行全部后端测试并打包 | `mvn -pl hotel-server package '-Dtest=*Test,*IT'` |
+| 前端类型检查与生产构建 | `npm.cmd --prefix hotel-frontend run build` |
+
+[本地测试脚本](scripts/test-local.ps1)需要 MySQL 临时建库权限和专用 Redis 逻辑库 15。脚本创建随机命名的测试库，结束时仅删除当次创建的库。持续集成配置见 [GitHub Actions](.github/workflows/verify.yml)。
+
+后端 JAR 输出到 `hotel-server/target/`，运行时从 `hotel-server/` 目录启动以加载外部配置。前端产物在 `hotel-frontend/dist/`。开发服务器将 `/gateway` 转发到后端并去掉此前缀，可用 `HOTEL_API` 修改转发目标。部署时配置等效代理或在构建前设置 `VITE_API_BASE_URL`，并让页面路由回退到 `index.html`。
+
+## 代码与文档
+
+| 入口 | 内容 |
+|---|---|
+| [hotel-frontend/src](hotel-frontend/src/) | 页面、路由、接口请求与登录状态 |
+| [hotel-server/src](hotel-server/src/) | 后端业务、配置与自动化测试 |
+| [开发指南](docs/architecture.md) | 架构、ER 图、状态机、交易流程、业务错误码和升级说明 |
+| [接口契约](docs/openapi.yaml) | 预订和前台管理的 20 条接口路径 |
+| [初始化 SQL](docs/hotel_db.sql) · [只读对账 SQL](docs/check-inventory.sql) | 空库建表、演示数据和库存核对 |
