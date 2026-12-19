@@ -10,6 +10,8 @@ import com.hotel.system.vo.OrderVO;
 
 public interface RoomOrderService extends IService<RoomOrder> {
 
+    void refundOrder(Long orderId, Long userId);
+
     String createOrder(Long userId, OrderCreateDTO dto);
 
     void payOrder(Long orderId);

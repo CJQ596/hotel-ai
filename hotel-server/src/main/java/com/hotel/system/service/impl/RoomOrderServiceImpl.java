@@ -254,33 +254,14 @@ public class RoomOrderServiceImpl
             throw new BusinessException(409, "订单不可支付");
         }
 
-        try {
-            memberPointsService.deductPoints(order.getUserId(), usePoints,
-                    "支付抵扣 " + order.getOrderNo());
-        } catch (Exception e) {
-            throw new BusinessException("积分抵扣失败：" + e.getMessage());
-        }
-
-        try {
-            Payment existingPayment = paymentService.getByOrderNo(order.getOrderNo());
-            if (existingPayment != null) {
-                existingPayment.setPayAmount(payPrice);
-                existingPayment.setPointsUsed(usePoints);
-                paymentService.updateById(existingPayment);
-            }
-            paymentService.markPaid(order.getOrderNo(), "SIM-" + order.getOrderNo());
-
-            memberPointsService.initUserMember(order.getUserId());
-            memberPointsService.earnPoints(order.getUserId(), payPrice.intValue(),
-                    "订单支付赠送积分 " + order.getOrderNo());
-        } catch (Exception e) {
-            memberPointsService.refundPoints(order.getUserId(), usePoints,
-                    "支付失败退回 " + order.getOrderNo());
-            if (e instanceof BusinessException be) {
-                throw be;
-            }
-            throw new BusinessException("支付失败：" + e.getMessage());
-        }
+        memberPointsService.deductPoints(order.getUserId(), usePoints, "支付抵扣 " + order.getOrderNo());
+        Payment payment = paymentService.getByOrderNo(order.getOrderNo());
+        if (payment == null) throw new BusinessException(409, "未找到支付记录");
+        payment.setPayAmount(payPrice);
+        payment.setPointsUsed(usePoints);
+        paymentService.updateById(payment);
+        paymentService.markPaid(order.getOrderNo(), "SIM-" + order.getOrderNo());
+        memberPointsService.earnPoints(order.getUserId(), payPrice.intValue(), "订单支付赠送积分 " + order.getOrderNo());
         log.info("订单支付成功(含积分抵扣): orderNo={}, usePoints={}, payPrice={}",
                 order.getOrderNo(), usePoints, payPrice);
     }
@@ -366,6 +347,32 @@ public class RoomOrderServiceImpl
             throw new BusinessException(409, "订单状态已变更，请刷新后重试");
         }
 
+        releaseNights(order);
+    }
+
+    @Override
+    @Transactional
+    public void refundOrder(Long orderId, Long userId) {
+        RoomOrder order = requireOwnedOrder(orderId, userId);
+        boolean changed = lambdaUpdate().eq(RoomOrder::getId, orderId)
+                .eq(RoomOrder::getUserId, userId)
+                .in(RoomOrder::getOrderStatus, OrderStatusEnum.PAID_CONFIRM.getCode(), OrderStatusEnum.CONFIRMED.getCode())
+                .eq(RoomOrder::getPayStatus, PayStatusEnum.PAID.getCode())
+                .set(RoomOrder::getOrderStatus, OrderStatusEnum.REFUND.getCode())
+                .set(RoomOrder::getPayStatus, PayStatusEnum.REFUNDED.getCode())
+                .set(RoomOrder::getUpdateTime, LocalDateTime.now(StayDates.ZONE)).update();
+        if (!changed) throw new BusinessException(409, "仅待入住的已支付订单可退款");
+        Payment payment = paymentService.getByOrderNo(order.getOrderNo());
+        if (payment == null || !"SIMULATION".equals(payment.getPayType())
+                || !PayStatusEnum.PAID.getCode().equals(payment.getStatus())) {
+            throw new BusinessException(409, "请联系前台核实支付记录");
+        }
+        releaseNights(order);
+        memberPointsService.reversePayment(userId, payment.getPointsUsed(), payment.getPayAmount().intValue(), order.getOrderNo());
+        paymentService.markRefunded(order.getOrderNo());
+    }
+
+    private void releaseNights(RoomOrder order) {
         List<OrderRoomHold> holds = holdMapper.selectByOrderNo(order.getOrderNo());
         if (holds.size() != order.getDays()) {
             throw new BusinessException(409, "间夜占用记录不完整，请联系前台核查");

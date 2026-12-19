@@ -88,9 +88,7 @@ public class CollectServiceImpl extends ServiceImpl<CollectMapper, Collect>
     @Override
     public boolean isCollected(Long roomTypeId) {
         Long userId = UserContext.getUserId();
-        String key = COLLECT_SET_PREFIX + userId;
-        Boolean isMember = stringRedisTemplate.opsForSet().isMember(key, roomTypeId.toString());
-        return Boolean.TRUE.equals(isMember);
+        return lambdaQuery().eq(Collect::getUserId, userId).eq(Collect::getRoomTypeId, roomTypeId).exists();
     }
 
     // ==================== 收藏列表 ====================

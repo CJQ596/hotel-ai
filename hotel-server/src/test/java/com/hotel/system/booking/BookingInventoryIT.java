@@ -342,6 +342,23 @@ class BookingInventoryIT {
     }
 
     @Test
+    void refundRestoresNightsAndPointsOnlyOnce() {
+        LocalDate start = LocalDate.now(StayDates.ZONE).plusDays(4);
+        Long id = book(start, 2);
+        String balance = "SELECT COALESCE(SUM(points),0) FROM user_member WHERE user_id=?";
+        int before = jdbc.queryForObject(balance, Integer.class, userId);
+        roomOrderService.payOrder(id, userId);
+        assertThatThrownBy(() -> roomOrderService.refundOrder(id, userId + 1)).isInstanceOf(BusinessException.class);
+        assertThat(bookedOf(start)).isEqualTo(1);
+        roomOrderService.refundOrder(id, userId);
+        assertThat(roomOrderService.getById(id).getOrderStatus()).isEqualTo(7);
+        assertThat(bookedOf(start)).isZero();
+        assertThat(bookedOf(start.plusDays(1))).isZero();
+        assertThatThrownBy(() -> roomOrderService.refundOrder(id, userId)).isInstanceOf(BusinessException.class);
+        assertThat(jdbc.queryForObject(balance, Integer.class, userId)).isEqualTo(before);
+    }
+
+    @Test
     void paymentAndCheckInHaveSeparateEffects() {
         Long id = book(LocalDate.now(StayDates.ZONE), 2);
         assertThatThrownBy(() -> roomOrderService.payOrder(id, userId + 1))

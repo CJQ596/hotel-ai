@@ -48,6 +48,12 @@ public class UserOrderController {
         return R.success(vo);
     }
 
+    @PostMapping("/refund/{id}")
+    public R<Void> refund(@PathVariable Long id) {
+        roomOrderService.refundOrder(id, UserContext.getUserId());
+        return R.success();
+    }
+
     @Operation(summary = "取消订单")
     @PostMapping("/cancel/{id}")
     public R<Void> cancel(@PathVariable Long id) {

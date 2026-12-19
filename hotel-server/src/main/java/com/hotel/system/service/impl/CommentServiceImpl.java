@@ -102,7 +102,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment>
         Comment comment = new Comment();
         comment.setOrderNo(dto.getOrderNo());
         comment.setUserId(userId);
-        comment.setRoomTypeId(dto.getRoomTypeId());
+        comment.setRoomTypeId(order.getRoomTypeId());
         comment.setContent(dto.getContent());
         comment.setScore(dto.getScore());
         comment.setImages(toJson(dto.getImages()));

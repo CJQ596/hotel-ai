@@ -17,6 +17,8 @@ public class FoodOrder {
 
     private Long userId;
 
+    private Long roomOrderId;
+
     private String roomNum;
 
     private BigDecimal totalPrice;

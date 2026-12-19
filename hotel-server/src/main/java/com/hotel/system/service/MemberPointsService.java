@@ -15,11 +15,11 @@ public interface MemberPointsService {
     /** 支付成功赠送积分（1元=1分） */
     void earnPoints(Long userId, int points, String remark);
 
-    /** 积分抵扣（Redis+Lua原子扣减，失败抛异常需补偿） */
+    /** 积分抵扣（会员行锁，与支付同事务） */
     void deductPoints(Long userId, int points, String remark);
 
     /** 积分补偿（退款/支付失败回退） */
-    void refundPoints(Long userId, int points, String remark);
+    void reversePayment(Long userId, int used, int earned, String orderNo);
 
     /** 积分兑换代金券 */
     void exchangeCoupon(Long userId, int points, int couponType);

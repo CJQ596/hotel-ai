@@ -8,13 +8,15 @@ import com.hotel.system.dto.FoodOrderItemDTO;
 import com.hotel.system.entity.FoodOrder;
 import com.hotel.system.entity.FoodOrderItem;
 import com.hotel.system.entity.FoodProduct;
-import com.hotel.system.entity.HotelCustomer;
+import com.hotel.system.entity.RoomOrder;
+import com.hotel.system.entity.Room;
+import com.hotel.system.service.RoomService;
+import com.hotel.system.mapper.RoomOrderMapper;
 import com.hotel.system.enums.FoodOrderStatus;
 import com.hotel.system.mapper.FoodOrderMapper;
 import com.hotel.system.service.FoodOrderItemService;
 import com.hotel.system.service.FoodOrderService;
 import com.hotel.system.service.FoodProductService;
-import com.hotel.system.service.HotelCustomerService;
 import com.hotel.system.service.MemberPointsService;
 import com.hotel.system.util.UserContext;
 import com.hotel.system.vo.FoodOrderDetailVO;
@@ -38,19 +40,19 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
     @Autowired
     private FoodProductService foodProductService;
     @Autowired
-    private HotelCustomerService hotelCustomerService;
+    private RoomOrderMapper stays;
+    @Autowired
+    private RoomService rooms;
     @Autowired
     private MemberPointsService memberPointsService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void createOrder(FoodOrderCreateDTO dto) {
-        String roomNum = dto.getRoomNum();
-        HotelCustomer customer = hotelCustomerService.getCurrentLiveCustomerByRoom(roomNum);
-        if (customer == null) {
-            throw new BusinessException("该房间暂无入住顾客，无法下单点餐");
-        }
-
+        RoomOrder stay = requireStay(dto.getRoomOrderId());
+        Room room = rooms.getById(stay.getRoomId());
+        if (room == null) throw new BusinessException(409, "在住房间不存在");
+        dto.getItems().sort(java.util.Comparator.comparing(FoodOrderItemDTO::getProductId));
         List<FoodOrderItemDTO> items = dto.getItems();
         String orderNo = generateOrderNo();
         Long userId = UserContext.getUserId();
@@ -59,7 +61,8 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
         List<FoodOrderItem> itemList = new ArrayList<>();
 
         for (FoodOrderItemDTO itemDto : items) {
-            FoodProduct product = foodProductService.getById(itemDto.getProductId());
+            FoodProduct product = foodProductService.lambdaQuery().eq(FoodProduct::getId, itemDto.getProductId())
+                    .eq(FoodProduct::getStatus, 1).last("FOR UPDATE").one();
             if (product == null) {
                 throw new BusinessException("商品不存在：" + itemDto.getProductId());
             }
@@ -83,32 +86,45 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
             totalPrice = totalPrice.add(product.getPrice().multiply(BigDecimal.valueOf(count)));
         }
 
-        foodOrderItemService.saveBatch(itemList);
-
         FoodOrder order = new FoodOrder();
         order.setOrderNo(orderNo);
         order.setUserId(userId);
-        order.setRoomNum(roomNum);
+        order.setRoomNum(room.getRoomNum());
+        order.setRoomOrderId(stay.getId());
         order.setTotalPrice(totalPrice);
         order.setPayPrice(totalPrice);
         order.setPayStatus(0);
         order.setOrderStatus(FoodOrderStatus.WAIT_PAY.getCode());
         order.setEstimateMinutes(15);
-        order.setCustomerName(customer.getCustomerName());
-        order.setCustomerPhone(customer.getCustomerPhone());
         order.setCreateTime(LocalDateTime.now());
         order.setUpdateTime(LocalDateTime.now());
 
         save(order);
+        foodOrderItemService.saveBatch(itemList);
+    }
+
+    private RoomOrder requireStay(Long id) {
+        RoomOrder stay = stays.selectOne(new LambdaQueryWrapper<RoomOrder>().eq(RoomOrder::getId, id)
+                .eq(RoomOrder::getUserId, UserContext.getUserId()).eq(RoomOrder::getOrderStatus, 4).last("FOR UPDATE"));
+        if (stay == null) throw new BusinessException(409, "请选择本人的在住订单");
+        return stay;
+    }
+
+    private FoodOrder locked(Long id, boolean owned) {
+        FoodOrder order = lambdaQuery().eq(FoodOrder::getId, id)
+                .eq(owned, FoodOrder::getUserId, UserContext.getUserId()).last("FOR UPDATE").one();
+        if (order == null) throw new BusinessException(404, "餐单不存在");
+        return order;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void payOrder(Long id) {
-        FoodOrder order = getById(id);
+        FoodOrder order = locked(id, true);
         if (!order.getOrderStatus().equals(FoodOrderStatus.WAIT_PAY.getCode())) {
             throw new BusinessException("订单状态异常，无法支付");
         }
+        requireStay(order.getRoomOrderId());
         order.setPayStatus(1);
         order.setOrderStatus(FoodOrderStatus.WAIT_ACCEPT.getCode());
         order.setPayTime(LocalDateTime.now());
@@ -122,8 +138,9 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
     }
 
     @Override
+    @Transactional
     public void acceptOrder(Long id) {
-        FoodOrder order = getById(id);
+        FoodOrder order = locked(id, false);
         if (!order.getOrderStatus().equals(FoodOrderStatus.WAIT_ACCEPT.getCode())) {
             throw new BusinessException("只能对待接单订单进行接单");
         }
@@ -133,8 +150,9 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
     }
 
     @Override
+    @Transactional
     public void finishOrder(Long id) {
-        FoodOrder order = getById(id);
+        FoodOrder order = locked(id, false);
         if (!order.getOrderStatus().equals(FoodOrderStatus.DELIVERING.getCode())) {
             throw new BusinessException("只有配送中的订单才能标记已送达");
         }
@@ -146,9 +164,9 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void cancelOrder(Long id) {
-        FoodOrder order = getById(id);
-        if (order.getOrderStatus().equals(FoodOrderStatus.FINISHED.getCode())) {
-            throw new BusinessException("已送达订单无法取消");
+        FoodOrder order = locked(id, true);
+        if (!order.getOrderStatus().equals(FoodOrderStatus.WAIT_PAY.getCode())) {
+            throw new BusinessException("仅待支付餐单可取消");
         }
         order.setOrderStatus(FoodOrderStatus.CANCELLED.getCode());
         order.setUpdateTime(LocalDateTime.now());
@@ -159,7 +177,7 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
         wrapper.eq(FoodOrderItem::getOrderNo, order.getOrderNo());
         List<FoodOrderItem> itemList = foodOrderItemService.list(wrapper);
         for (FoodOrderItem item : itemList) {
-            FoodProduct product = foodProductService.getById(item.getProductId());
+            FoodProduct product = foodProductService.lambdaQuery().eq(FoodProduct::getId, item.getProductId()).last("FOR UPDATE").one();
             if (product != null) {
                 product.setStock(product.getStock() + item.getCount());
                 foodProductService.updateById(product);

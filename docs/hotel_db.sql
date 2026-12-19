@@ -560,6 +560,7 @@ CREATE TABLE `food_order` (
   `id`               bigint        NOT NULL AUTO_INCREMENT,
   `order_no`         varchar(50)   NOT NULL,
   `user_id`          bigint        NOT NULL,
+  `room_order_id`    bigint DEFAULT NULL COMMENT '关联在住订单',
   `room_num`         varchar(20)   NOT NULL,
   `total_price`      decimal(10,2) NOT NULL COMMENT '原价',
   `pay_price`        decimal(10,2) NOT NULL COMMENT '实付',

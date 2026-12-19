@@ -2,6 +2,10 @@ package com.hotel.system.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.hotel.system.common.R;
+import com.hotel.system.entity.User;
+import com.hotel.system.service.UserService;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import com.hotel.system.dto.PointsExchangeDTO;
 import com.hotel.system.entity.Coupon;
 import com.hotel.system.entity.PointsRecord;
@@ -26,6 +30,18 @@ public class MemberPointsController {
 
     @Autowired
     private MemberPointsService memberPointsService;
+
+    @Autowired
+    private UserService users;
+
+    public record Profile(@NotBlank @Size(max = 20) String username) {}
+
+    @PutMapping("/profile")
+    public R<Void> profile(@Valid @RequestBody Profile profile) {
+        users.lambdaUpdate().eq(User::getId, UserContext.getUserId())
+                .set(User::getUsername, profile.username().trim()).update();
+        return R.success();
+    }
 
     @Operation(summary = "我的会员信息（等级/积分/折扣）")
     @GetMapping("/info")
