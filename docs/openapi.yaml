@@ -1,7 +1,7 @@
 openapi: 3.0.1
 info:
-  title: 栖程酒店 · 预订与前台接口
-  version: '1.0'
+  title: 栖程酒店 · 三端核心接口
+  version: '2.0'
   description: 按 code、message、data 解析响应。HTTP 200 也可能返回业务错误码。
 servers:
 - url: http://127.0.0.1:8080
@@ -513,6 +513,519 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RRoomOrder'
+  /user/member/profile:
+    put:
+      tags:
+      - 用户-会员积分
+      operationId: putUserMemberProfile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Profile'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+      summary: 修改本人昵称
+  /user/order/refund/{id}:
+    post:
+      tags:
+      - 用户-订单管理
+      operationId: postUserOrderRefundId
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+      summary: 入住前模拟退款
+  /user/member/init:
+    post:
+      tags:
+      - 用户-会员积分
+      summary: 初始化我的会员数据
+      operationId: postUserMemberInit
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+  /user/member/exchange:
+    post:
+      tags:
+      - 用户-会员积分
+      summary: 积分兑换代金券/升房券
+      operationId: postUserMemberExchange
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PointsExchangeDTO'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RString'
+  /user/foodOrder/pay/{id}:
+    post:
+      tags:
+      - 用户-点餐订单
+      summary: 模拟支付
+      operationId: postUserFoodOrderPayId
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+  /user/foodOrder/create:
+    post:
+      tags:
+      - 用户-点餐订单
+      summary: 创建点餐订单
+      operationId: postUserFoodOrderCreate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FoodOrderCreateDTO'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RString'
+  /user/foodOrder/cancel/{id}:
+    post:
+      tags:
+      - 用户-点餐订单
+      summary: 取消订单
+      operationId: postUserFoodOrderCancelId
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+  /cleaner/task/finish/{id}:
+    post:
+      tags:
+      - 保洁员-任务工作台
+      summary: 完成上报
+      operationId: postCleanerTaskFinishId
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+  /cleaner/task/error:
+    post:
+      tags:
+      - 保洁员-任务工作台
+      summary: 异常上报
+      operationId: postCleanerTaskError
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CleanTaskErrorDTO'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+  /cleaner/task/accept/{id}:
+    post:
+      tags:
+      - 保洁员-任务工作台
+      summary: 接单/开始清扫
+      operationId: postCleanerTaskAcceptId
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+  /admin/foodOrder/finish/{id}:
+    post:
+      tags:
+      - 管理员-点餐订单管理
+      summary: 标记订单已送达
+      operationId: postAdminFoodOrderFinishId
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+  /admin/foodOrder/accept/{id}:
+    post:
+      tags:
+      - 管理员-点餐订单管理
+      summary: 商家接单
+      operationId: postAdminFoodOrderAcceptId
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+  /admin/clean/task/reassign:
+    post:
+      tags:
+      - 管理员-保洁任务管理
+      summary: 重新分配异常任务
+      operationId: postAdminCleanTaskReassign
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CleanTaskAssignDTO'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+  /admin/clean/task/create:
+    post:
+      tags:
+      - 管理员-保洁任务管理
+      summary: 手动创建清扫任务
+      operationId: postAdminCleanTaskCreate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CleanTaskCreateDTO'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RCleanTaskVO'
+  /admin/clean/task/assign:
+    post:
+      tags:
+      - 管理员-保洁任务管理
+      summary: 分配任务给保洁员
+      operationId: postAdminCleanTaskAssign
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CleanTaskAssignDTO'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RVoid'
+  /user/member/points/records:
+    get:
+      tags:
+      - 用户-会员积分
+      summary: 积分记录分页
+      operationId: getUserMemberPointsRecords
+      parameters:
+      - name: pageNum
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RPagePointsRecordVO'
+  /user/member/info:
+    get:
+      tags:
+      - 用户-会员积分
+      summary: 我的会员信息（等级/积分/折扣）
+      operationId: getUserMemberInfo
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RMemberInfoVO'
+  /user/member/coupons:
+    get:
+      tags:
+      - 用户-会员积分
+      summary: 我的优惠券列表
+      operationId: getUserMemberCoupons
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RListCouponVO'
+  /user/foodOrder/mine:
+    get:
+      tags:
+      - 用户-点餐订单
+      operationId: getUserFoodOrderMine
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RListFoodOrder'
+      summary: 本人最近的餐单
+  /user/foodOrder/menu:
+    get:
+      tags:
+      - 用户-点餐订单
+      operationId: getUserFoodOrderMenu
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RListFoodProduct'
+      summary: 在售餐品
+  /user/foodOrder/detail/{id}:
+    get:
+      tags:
+      - 用户-点餐订单
+      summary: 订单详情
+      operationId: getUserFoodOrderDetailId
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RFoodOrderDetailVO'
+  /cleaner/task/my:
+    get:
+      tags:
+      - 保洁员-任务工作台
+      summary: 获取我的任务列表
+      operationId: getCleanerTaskMy
+      parameters:
+      - name: pageQuery
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/PageQuery'
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RPageCleanTaskVO'
+  /admin/operations/overview:
+    get:
+      tags:
+      - operations-controller
+      operationId: getAdminOperationsOverview
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RMapStringObject'
+      summary: 今日概览与七天待入住订单
+  /admin/operations/dispatch:
+    get:
+      tags:
+      - operations-controller
+      operationId: getAdminOperationsDispatch
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RMapStringObject'
+      summary: 可补单房间和可指派的保洁员
+  /admin/foodOrder/page:
+    get:
+      tags:
+      - 管理员-点餐订单管理
+      summary: 订单分页列表
+      operationId: getAdminFoodOrderPage
+      parameters:
+      - name: pageQuery
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/PageQuery'
+      - name: orderStatus
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RPageFoodOrderVO'
+  /admin/foodOrder/detail/{id}:
+    get:
+      tags:
+      - 管理员-点餐订单管理
+      summary: 订单详情
+      operationId: getAdminFoodOrderDetailId
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RFoodOrderDetailVO'
+  /admin/clean/task/page:
+    get:
+      tags:
+      - 管理员-保洁任务管理
+      summary: 保洁任务分页列表
+      operationId: getAdminCleanTaskPage
+      parameters:
+      - name: pageQuery
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/PageQuery'
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: cleanerId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/RPageCleanTaskVO'
 components:
   securitySchemes:
     bearerAuth:
@@ -1132,6 +1645,641 @@ components:
           type: string
         data:
           $ref: '#/components/schemas/RoomOrder'
+    RFoodOrderDetailVO:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/FoodOrderDetailVO'
+    RListCouponVO:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CouponVO'
+    RListFoodOrder:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FoodOrder'
+    CleanTaskAssignDTO:
+      type: object
+      properties:
+        taskId:
+          type: integer
+          format: int64
+        cleanerId:
+          type: integer
+          format: int64
+    RPageFoodOrderVO:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/PageFoodOrderVO'
+    RMemberInfoVO:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/MemberInfoVO'
+    FoodOrderCreateDTO:
+      required:
+      - items
+      - roomOrderId
+      type: object
+      properties:
+        roomOrderId:
+          type: integer
+          format: int64
+        items:
+          maxItems: 50
+          minItems: 0
+          type: array
+          description: 点餐商品列表
+          items:
+            $ref: '#/components/schemas/FoodOrderItemDTO'
+      description: 创建点餐订单请求参数
+    PageFoodOrderVO:
+      type: object
+      properties:
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/FoodOrderVO'
+        total:
+          type: integer
+          format: int64
+        size:
+          type: integer
+          format: int64
+        current:
+          type: integer
+          format: int64
+        orders:
+          type: array
+          writeOnly: true
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        optimizeCountSql:
+          $ref: '#/components/schemas/PageFoodOrderVO'
+        searchCount:
+          $ref: '#/components/schemas/PageFoodOrderVO'
+        optimizeJoinOfCountSql:
+          type: boolean
+          writeOnly: true
+        maxLimit:
+          type: integer
+          format: int64
+          writeOnly: true
+        countId:
+          type: string
+          writeOnly: true
+        pages:
+          type: integer
+          format: int64
+          deprecated: true
+    RListFoodProduct:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FoodProduct'
+    RPageCleanTaskVO:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/PageCleanTaskVO'
+    PointsExchangeDTO:
+      required:
+      - couponType
+      - points
+      type: object
+      properties:
+        points:
+          minimum: 100
+          type: integer
+          description: 兑换积分数
+          format: int32
+          example: 1000
+        couponType:
+          type: integer
+          description: 1代金券 2升房券
+          format: int32
+          example: 1
+      description: 积分兑换请求
+    MemberInfoVO:
+      type: object
+      properties:
+        userId:
+          type: integer
+          description: 用户ID
+          format: int64
+        levelName:
+          type: string
+          description: 当前等级名称
+        levelId:
+          type: integer
+          description: 当前等级ID
+          format: int64
+        points:
+          type: integer
+          description: 可用积分
+          format: int32
+        totalPoints:
+          type: integer
+          description: 累计积分
+          format: int32
+        discount:
+          type: number
+          description: 会员折扣
+        nextLevelPoints:
+          type: integer
+          description: 下一等级所需积分(已是最高级则为null)
+          format: int32
+        nextLevelName:
+          type: string
+          description: 下一等级名称
+      description: 会员信息
+    RPagePointsRecordVO:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/PagePointsRecordVO'
+    FoodOrder:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        orderNo:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        roomOrderId:
+          type: integer
+          format: int64
+        roomNum:
+          type: string
+        totalPrice:
+          type: number
+        payPrice:
+          type: number
+        payStatus:
+          type: integer
+          format: int32
+        orderStatus:
+          type: integer
+          format: int32
+        payTime:
+          type: string
+          format: date-time
+        estimateMinutes:
+          type: integer
+          format: int32
+        createTime:
+          type: string
+          format: date-time
+        updateTime:
+          type: string
+          format: date-time
+        customerName:
+          type: string
+        customerPhone:
+          type: string
+    CleanTaskErrorDTO:
+      type: object
+      properties:
+        taskId:
+          type: integer
+          format: int64
+        errorDesc:
+          type: string
+    CleanTaskCreateDTO:
+      type: object
+      properties:
+        roomId:
+          type: integer
+          format: int64
+        roomNum:
+          type: string
+    FoodOrderDetailVO:
+      type: object
+      properties:
+        id:
+          type: integer
+          description: 订单ID
+          format: int64
+        orderNo:
+          type: string
+          description: 订单编号
+        roomNum:
+          type: string
+          description: 房间号
+        customerName:
+          type: string
+          description: 顾客姓名
+        customerPhone:
+          type: string
+          description: 顾客手机号
+        totalPrice:
+          type: number
+          description: 原价
+        payPrice:
+          type: number
+          description: 实付金额
+        payStatus:
+          type: integer
+          description: 支付状态
+          format: int32
+        payStatusDesc:
+          type: string
+          description: 支付状态描述
+        orderStatus:
+          type: integer
+          description: 订单状态
+          format: int32
+        orderStatusDesc:
+          type: string
+          description: 订单状态描述
+        deliveryTime:
+          type: integer
+          description: 预计送达(分钟)
+          format: int32
+        items:
+          type: array
+          description: 商品明细
+          items:
+            $ref: '#/components/schemas/FoodOrderItem'
+        createTime:
+          type: string
+          description: 创建时间
+          format: date-time
+        remark:
+          type: string
+          description: 订单备注
+        payTime:
+          type: string
+          description: 支付时间
+          format: date-time
+        updateTime:
+          type: string
+          description: 更新时间
+          format: date-time
+      description: 点餐订单详情VO
+    RCleanTaskVO:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/CleanTaskVO'
+    RMapStringObject:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        data:
+          type: object
+          additionalProperties:
+            type: object
+    FoodOrderVO:
+      type: object
+      properties:
+        id:
+          type: integer
+          description: 订单ID
+          format: int64
+        orderNo:
+          type: string
+          description: 订单编号
+        roomNum:
+          type: string
+          description: 房间号
+        customerName:
+          type: string
+          description: 顾客姓名
+        customerPhone:
+          type: string
+          description: 顾客手机号
+        totalPrice:
+          type: number
+          description: 原价
+        payPrice:
+          type: number
+          description: 实付金额
+        payStatus:
+          type: integer
+          description: 支付状态
+          format: int32
+        payStatusDesc:
+          type: string
+          description: 支付状态描述
+        orderStatus:
+          type: integer
+          description: 订单状态
+          format: int32
+        orderStatusDesc:
+          type: string
+          description: 订单状态描述
+        deliveryTime:
+          type: integer
+          description: 预计送达(分钟)
+          format: int32
+        items:
+          type: array
+          description: 商品明细
+          items:
+            $ref: '#/components/schemas/FoodOrderItem'
+        createTime:
+          type: string
+          description: 创建时间
+          format: date-time
+      description: 点餐订单列表VO
+    CleanTaskVO:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        roomId:
+          type: integer
+          format: int64
+        hotelName:
+          type: string
+        floor:
+          type: integer
+          format: int32
+        roomNum:
+          type: string
+        cleanerId:
+          type: integer
+          format: int64
+        cleanerName:
+          type: string
+        status:
+          type: integer
+          format: int32
+        statusDesc:
+          type: string
+        assignTime:
+          type: string
+          format: date-time
+        startTime:
+          type: string
+          format: date-time
+        finishTime:
+          type: string
+          format: date-time
+        errorDesc:
+          type: string
+        createTime:
+          type: string
+          format: date-time
+    FoodProduct:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        price:
+          type: number
+        stock:
+          type: integer
+          format: int32
+        coverImage:
+          type: string
+        type:
+          type: string
+        status:
+          type: integer
+          format: int32
+        createTime:
+          type: string
+          format: date-time
+        updateTime:
+          type: string
+          format: date-time
+    FoodOrderItemDTO:
+      required:
+      - count
+      - productId
+      type: object
+      properties:
+        productId:
+          type: integer
+          description: 商品ID
+          format: int64
+          example: 1
+        count:
+          maximum: 99
+          minimum: 1
+          type: integer
+          description: 购买数量
+          format: int32
+          example: 2
+          default: 1
+      description: 点餐订单商品项
+    CouponVO:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        couponType:
+          type: integer
+          description: 1代金券 2升房券
+          format: int32
+        couponTypeDesc:
+          type: string
+          description: 券类型描述
+        amount:
+          type: number
+        status:
+          type: integer
+          description: 1未使用 2已使用 3已过期
+          format: int32
+        statusDesc:
+          type: string
+          description: 状态描述
+        expireTime:
+          type: string
+          format: date-time
+        createTime:
+          type: string
+          format: date-time
+      description: 优惠券
+    PageCleanTaskVO:
+      type: object
+      properties:
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/CleanTaskVO'
+        total:
+          type: integer
+          format: int64
+        size:
+          type: integer
+          format: int64
+        current:
+          type: integer
+          format: int64
+        orders:
+          type: array
+          writeOnly: true
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        optimizeCountSql:
+          $ref: '#/components/schemas/PageCleanTaskVO'
+        searchCount:
+          $ref: '#/components/schemas/PageCleanTaskVO'
+        optimizeJoinOfCountSql:
+          type: boolean
+          writeOnly: true
+        maxLimit:
+          type: integer
+          format: int64
+          writeOnly: true
+        countId:
+          type: string
+          writeOnly: true
+        pages:
+          type: integer
+          format: int64
+          deprecated: true
+    PagePointsRecordVO:
+      type: object
+      properties:
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/PointsRecordVO'
+        total:
+          type: integer
+          format: int64
+        size:
+          type: integer
+          format: int64
+        current:
+          type: integer
+          format: int64
+        orders:
+          type: array
+          writeOnly: true
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        optimizeCountSql:
+          $ref: '#/components/schemas/PagePointsRecordVO'
+        searchCount:
+          $ref: '#/components/schemas/PagePointsRecordVO'
+        optimizeJoinOfCountSql:
+          type: boolean
+          writeOnly: true
+        maxLimit:
+          type: integer
+          format: int64
+          writeOnly: true
+        countId:
+          type: string
+          writeOnly: true
+        pages:
+          type: integer
+          format: int64
+          deprecated: true
+    PointsRecordVO:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        points:
+          type: integer
+          format: int32
+        type:
+          type: integer
+          format: int32
+        typeDesc:
+          type: string
+          description: 类型描述
+        remark:
+          type: string
+        createTime:
+          type: string
+          format: date-time
+      description: 积分记录
+    FoodOrderItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        orderNo:
+          type: string
+        productId:
+          type: integer
+          format: int64
+        productName:
+          type: string
+        productPrice:
+          type: number
+        count:
+          type: integer
+          format: int32
+        createTime:
+          type: string
+          format: date-time
+      description: 商品明细
 x-openapi:
   x-setting: null
   x-markdownFiles: []

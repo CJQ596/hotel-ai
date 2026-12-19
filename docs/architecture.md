@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart LR
-    V[Vue 客户端] -->|HTTP JSON| W[Spring MVC]
+    V[用户端 / 管理端 / 保洁端] -->|HTTP JSON| W[Spring MVC]
     W --> A[身份与权限拦截器]
     A --> S[订单和库存服务]
     A --> R[(Redis 会话)]
@@ -19,8 +19,8 @@ flowchart LR
 
 | 修改目标 | 代码入口 |
 |---|---|
-| 房型列表与预订页面 | [页面](../hotel-frontend/src/views/) · [请求封装](../hotel-frontend/src/api/http.ts) · [日期校验](../hotel-frontend/src/utils/stay.ts) |
-| 登录与权限 | [路由守卫](../hotel-frontend/src/router/index.ts) · [会话服务](../hotel-server/src/main/java/com/hotel/system/service/SessionService.java) · [拦截器](../hotel-server/src/main/java/com/hotel/system/interceptor/) |
+| 房型列表与预订页面 | [页面](../hotel-web/src/views/) · [请求封装](../packages/shared/src/api/http.ts) · [日期校验](../packages/shared/src/utils/stay.ts) |
+| 登录与权限 | [路由守卫](../hotel-web/src/router/index.ts) · [会话服务](../hotel-server/src/main/java/com/hotel/system/service/SessionService.java) · [拦截器](../hotel-server/src/main/java/com/hotel/system/interceptor/) |
 | 查房与下单 | [余房计算](../hotel-server/src/main/java/com/hotel/system/service/impl/RoomInventoryServiceImpl.java) · [订单事务](../hotel-server/src/main/java/com/hotel/system/service/impl/RoomOrderServiceImpl.java) |
 | 日期、房间容量和入住 | [预订领域代码](../hotel-server/src/main/java/com/hotel/system/booking/) · [库存 SQL](../hotel-server/src/main/java/com/hotel/system/mapper/RoomTypeInventoryMapper.java) |
 | 定时任务与回归测试 | [任务调度](../hotel-server/src/main/java/com/hotel/system/task/TaskSchedule.java) · [单元及集成测试](../hotel-server/src/test/java/com/hotel/system/booking/) |
@@ -37,6 +37,9 @@ stateDiagram-v2
     [*] --> Pending
     Pending --> Cancelled: 主动取消或超时
     Pending --> Paid: 模拟支付
+    state "7 已退款" as Refunded
+    Paid --> Refunded: 模拟退款并释放库存
+    Refunded --> [*]
     Paid --> Staying: 到店分房
     Staying --> Finished: 退房
     Cancelled --> [*]
@@ -46,7 +49,7 @@ stateDiagram-v2
 - 普通支付使用下单时确定的应付金额。会员折扣和积分抵扣沿用已有规则。只有待支付订单能取消。
 - 支付完成后保留房型配额。前台仅可在入住区间内为已支付订单分房，兼容状态为 3 的旧确认单和已预分房记录。
 - 办理入住会锁定订单和房间，同一笔事务登记 1 至 10 位住客。证件号加密存储，不随住客接口返回。
-- 退房时结束该订单的全部在住记录，房间转为待清扫。清扫完成后才能再次入住。提前退房仍保留原订单间夜，不自动退款。
+- 退房时结束该订单的全部在住记录，房间转为待清扫，同事务创建待分配任务。清扫完成后才能再次入住。提前退房仍保留原订单间夜，不自动退款。
 
 ## 按日库存
 
@@ -107,6 +110,8 @@ erDiagram
 
 ## 升级与回退
 
+从原预订版本升级到三端时，按[启动说明](../README.md)检查并补充 food_order.room_order_id。点餐必须传本人的在住订单 ID，服务端从订单取得房间。历史餐单不根据房号推测门店。退款的支付状态、积分流水和库存变更由 MySQL 事务共同提交。会员余额写入通过会员行锁串行执行。
+
 1. 备份现库和外部配置。使用已有密文数据时保留对应 AES 密钥及 IV。首次接入旧系统时先在数据库副本上验证。
 2. 若旧库只有房号预订记录，需要迁移有效订单的逐日占用明细。空库初始化脚本不能用于升级已有数据。
 3. 在启用定时任务前执行[只读对账](check-inventory.sql)。四组查询依次列出超时待支付订单、占用明细异常、库存差异、在住房间冲突。第一组可能由正常超时产生，后三组出现结果时按订单和营业日逐条核对。
@@ -115,6 +120,6 @@ erDiagram
 
 ## 回归范围
 
-[日期测试](../hotel-server/src/test/java/com/hotel/system/booking/StayDatesTest.java) 覆盖入住和退房边界。[集成测试](../hotel-server/src/test/java/com/hotel/system/booking/BookingInventoryIT.java) 使用真实 MySQL 和 Redis，覆盖 200 线程抢 10 间房、跨夜回滚、重复取消、日库存对账、维修容量、并发分房、多人退房、分页及会话失效。
+[日期测试](../hotel-server/src/test/java/com/hotel/system/booking/StayDatesTest.java) 覆盖入住和退房边界。[集成测试](../hotel-server/src/test/java/com/hotel/system/booking/BookingInventoryIT.java) 使用真实 MySQL 和 Redis，覆盖 200 线程抢 10 间房、跨夜回滚、重复取消、日库存对账、维修容量、并发分房、多人退房、餐单归属与库存返还、退款和积分回滚、派工归属、异常重派、房态恢复、分页及会话失效。
 
-测试以预订流程为主。餐饮、会员积分、评论和保洁的独立业务需要另外回归。并发测试验证库存正确性，不代表生产吞吐量。
+浏览器演示步骤见[本地演示](../README.md#本地演示)。并发测试验证库存正确性，不代表生产吞吐量。
