@@ -1,5 +1,6 @@
 package com.hotel.system.controller;
 import com.hotel.system.common.BusinessException;
+import com.hotel.system.service.RoomInventoryService;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hotel.system.common.R;
@@ -39,6 +40,9 @@ public class UserRoomController {
     @Autowired
     private RoomOrderService roomOrderService;
 
+    @Autowired
+    private RoomInventoryService inventory;
+
     @Operation(summary = "查询房型下可售房间列表（不含维修中）")
     @GetMapping("/available")
     public R<List<Room>> available(@RequestParam Long roomTypeId) {
@@ -66,9 +70,8 @@ public class UserRoomController {
         if (roomType == null || roomType.getStatus() != 1) {
             throw new BusinessException("房型不存在或已下架");
         }
-        if (!checkOut.isAfter(checkIn)) {
-            throw new BusinessException(400, "退房日期必须晚于入住日期");
-        }
+        int available = inventory.availability(roomTypeId, checkIn, checkOut).getMinAvailable();
+        if (available == 0) return R.success(List.of());
 
         // 已分配房号且与查询区间重叠的订单，其房间视为被占用
         List<RoomOrder> overlapping = roomOrderService.lambdaQuery()
@@ -90,6 +93,6 @@ public class UserRoomController {
                 .notIn(!occupiedIds.isEmpty(), Room::getId, occupiedIds)
                 .orderByAsc(Room::getRoomNum);
 
-        return R.success(roomService.list(wrapper));
+        return R.success(roomService.list(wrapper).stream().limit(available).toList());
     }
 }

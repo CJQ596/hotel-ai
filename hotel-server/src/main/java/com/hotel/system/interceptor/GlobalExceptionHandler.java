@@ -18,6 +18,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+            org.springframework.http.converter.HttpMessageNotReadableException.class})
+    public R<Void> invalidInput() {
+        return R.error(400, "请检查参数类型和日期格式");
+    }
+
     /**
      * 处理业务异常（由业务代码主动抛出）
      * 直接透传异常中携带的 code 与 message，前端可据此做针对性提示

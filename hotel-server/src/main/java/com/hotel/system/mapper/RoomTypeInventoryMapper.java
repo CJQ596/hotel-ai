@@ -50,18 +50,15 @@ public interface RoomTypeInventoryMapper extends BaseMapper<RoomTypeInventory> {
                      @Param("fromDate") LocalDate fromDate,
                      @Param("total") int total);
 
-    /** 区间 [from, to) 的日库存明细，供前台展示按日期余房。 */
-    @Select("SELECT id, room_type_id, biz_date, total, booked, version, update_time " +
-            "FROM room_type_inventory WHERE room_type_id = #{roomTypeId} " +
-            "AND biz_date >= #{from} AND biz_date < #{to} ORDER BY biz_date")
-    List<RoomTypeInventory> selectRange(@Param("roomTypeId") Long roomTypeId,
+    @Select("""
+            <script>
+            SELECT room_type_id, biz_date, total, booked FROM room_type_inventory
+             WHERE room_type_id IN
+             <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+               AND biz_date >= #{from} AND biz_date &lt; #{to}
+            </script>
+            """)
+    List<RoomTypeInventory> selectRange(@Param("ids") List<Long> ids,
                                         @Param("from") LocalDate from,
                                         @Param("to") LocalDate to);
-
-    /** 区间 [from, to) 内的最小剩余量，一次聚合算出能否下单。 */
-    @Select("SELECT COALESCE(MIN(total - booked), 0) FROM room_type_inventory " +
-            "WHERE room_type_id = #{roomTypeId} AND biz_date >= #{from} AND biz_date < #{to}")
-    Integer selectMinRemain(@Param("roomTypeId") Long roomTypeId,
-                            @Param("from") LocalDate from,
-                            @Param("to") LocalDate to);
 }

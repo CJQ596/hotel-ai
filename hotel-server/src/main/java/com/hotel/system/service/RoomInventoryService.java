@@ -16,7 +16,7 @@ public interface RoomInventoryService {
 
     /**
      * 查询 [checkIn, checkOut) 的逐日库存。
-     * 首次查询会按物理房间数幂等补齐库存行，避免空表导致余量显示为 0。
+     * 缺行时按非维修房间数实时返回，避免空表导致余量显示为 0。
      */
     RoomAvailabilityVO availability(Long roomTypeId, LocalDate checkIn, LocalDate checkOut);
 
@@ -28,6 +28,6 @@ public interface RoomInventoryService {
     java.util.Map<Long, Integer> minRemainBatch(List<Long> roomTypeIds,
                                                LocalDate checkIn, LocalDate checkOut);
 
-    /** 该房型可售房间数（status=1 的物理房间数），也是日库存 total 的来源。 */
+    /** 该房型可售房间数（status != 4 的物理房间数），也是日库存 total 的来源。 */
     int countSellableRooms(Long roomTypeId);
 }

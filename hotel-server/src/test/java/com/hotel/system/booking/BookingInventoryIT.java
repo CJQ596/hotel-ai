@@ -137,7 +137,7 @@ class BookingInventoryIT {
     @Test
     @DisplayName("200 线程抢 10 间房：只有 10 单成功，每天 booked 恰好等于容量")
     void concurrentBookingNeverOversells() throws Exception {
-        LocalDate checkIn = LocalDate.now().plusDays(30);
+        LocalDate checkIn = LocalDate.now(StayDates.ZONE).plusDays(30);
         LocalDate checkOut = checkIn.plusDays(3);
 
         ExecutorService pool = Executors.newFixedThreadPool(THREADS);
@@ -189,7 +189,7 @@ class BookingInventoryIT {
     @Test
     @DisplayName("某天满房不影响其他日期：这正是旧版「一个计数器 + 锁死房间」做不到的")
     void fullDateDoesNotBlockOtherDates() {
-        LocalDate busyDay = LocalDate.now().plusDays(40);
+        LocalDate busyDay = LocalDate.now(StayDates.ZONE).plusDays(40);
         LocalDate otherDay = busyDay.plusDays(1);
 
         for (int i = 0; i < CAPACITY; i++) {
@@ -212,7 +212,7 @@ class BookingInventoryIT {
     @Test
     @DisplayName("取消订单按天精确归还：取消一单后可重新订同一日期")
     void cancelReleasesExactly() {
-        LocalDate checkIn = LocalDate.now().plusDays(50);
+        LocalDate checkIn = LocalDate.now(StayDates.ZONE).plusDays(50);
         LocalDate checkOut = checkIn.plusDays(2);
 
         List<Long> orderIds = new ArrayList<>();
@@ -243,7 +243,7 @@ class BookingInventoryIT {
     @Test
     @DisplayName("重复取消不会重复归还库存")
     void doubleCancelIsIdempotent() {
-        LocalDate checkIn = LocalDate.now().plusDays(60);
+        LocalDate checkIn = LocalDate.now(StayDates.ZONE).plusDays(60);
         String orderNo = roomOrderService.createOrder(userId, order(checkIn, checkIn.plusDays(1)));
         Long orderId = jdbc.queryForObject(
                 "SELECT id FROM room_order WHERE order_no = ?", Long.class, orderNo);
@@ -259,13 +259,15 @@ class BookingInventoryIT {
     }
 
     @Test
-    @DisplayName("前台余房视图与下单判定同源：空表自动补库存行，余量随订单变化")
+    @DisplayName("前台余房视图与下单判定同源：空表查询不写入，余量随订单变化")
     void availabilityReflectsRealInventory() {
-        LocalDate checkIn = LocalDate.now().plusDays(80);
+        LocalDate checkIn = LocalDate.now(StayDates.ZONE).plusDays(80);
         LocalDate checkOut = checkIn.plusDays(3);
 
-        // 首次查询：表里还没有库存行，应按物理房间数幂等补齐
+        // 首次查询：表里还没有库存行，应按物理房间数计算
         RoomAvailabilityVO before = inventoryService.availability(roomTypeId, checkIn, checkOut);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM room_type_inventory WHERE room_type_id=?",
+                Integer.class, roomTypeId)).isZero();
         assertThat(before.getMinAvailable()).isEqualTo(CAPACITY);
         assertThat(before.getDays()).hasSize(3);
         assertThat(before.getDays()).allSatisfy(d -> {
@@ -295,6 +297,19 @@ class BookingInventoryIT {
         // 列表页用的批量接口必须与单查口径一致
         assertThat(inventoryService.minRemainBatch(List.of(roomTypeId), checkIn, checkOut))
                 .containsEntry(roomTypeId, partial.getMinAvailable());
+    }
+
+    @Test
+    void aFullSecondNightRollsBackTheFirst() {
+        LocalDate start = LocalDate.now(StayDates.ZONE);
+        for (int i = 0; i < CAPACITY; i++) {
+            roomOrderService.createOrder(userId, order(start.plusDays(1), start.plusDays(2)));
+        }
+        assertThatThrownBy(() -> roomOrderService.createOrder(userId, order(start, start.plusDays(2))))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("已满房");
+        assertThat(inventoryService.availability(roomTypeId, start, start.plusDays(1))
+                .getMinAvailable()).isEqualTo(CAPACITY);
+        assertThat(countOrders()).isEqualTo(CAPACITY);
     }
 
     // ==================== 辅助 ====================

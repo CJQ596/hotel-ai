@@ -1,6 +1,6 @@
 package com.hotel.system.service.impl;
 
-import com.hotel.system.common.BusinessException;
+import com.hotel.system.booking.StayDates;
 import com.hotel.system.entity.Room;
 import com.hotel.system.entity.RoomTypeInventory;
 import com.hotel.system.enums.RoomStatusEnum;
@@ -8,108 +8,70 @@ import com.hotel.system.mapper.RoomTypeInventoryMapper;
 import com.hotel.system.service.RoomInventoryService;
 import com.hotel.system.service.RoomService;
 import com.hotel.system.vo.RoomAvailabilityVO;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.hotel.system.vo.RoomAvailabilityVO.DayStock;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class RoomInventoryServiceImpl implements RoomInventoryService {
-
-    /** 前台一次最多查看的日期跨度，防止被构造超长区间拖库 */
-    private static final int MAX_QUERY_DAYS = 90;
-
-    @Autowired
-    private RoomTypeInventoryMapper inventoryMapper;
-
-    @Autowired
-    private RoomService roomService;
+    private final RoomTypeInventoryMapper inventory;
+    private final RoomService rooms;
 
     @Override
-    public RoomAvailabilityVO availability(Long roomTypeId, LocalDate checkIn, LocalDate checkOut) {
-        if (roomTypeId == null) {
-            throw new BusinessException(400, "房型ID不能为空");
-        }
-        if (checkIn == null || checkOut == null) {
-            throw new BusinessException(400, "入住/退房日期不能为空");
-        }
-        if (!checkOut.isAfter(checkIn)) {
-            throw new BusinessException(400, "退房日期必须晚于入住日期");
-        }
-        long days = ChronoUnit.DAYS.between(checkIn, checkOut);
-        if (days > MAX_QUERY_DAYS) {
-            throw new BusinessException(400, "单次查询不能超过 " + MAX_QUERY_DAYS + " 天");
-        }
-
-        int total = countSellableRooms(roomTypeId);
-        List<LocalDate> dates = checkIn.datesUntil(checkOut).collect(Collectors.toList());
-        if (!dates.isEmpty()) {
-            inventoryMapper.ensureRows(roomTypeId, dates, total);
-        }
-
-        List<RoomTypeInventory> rows = inventoryMapper.selectRange(roomTypeId, checkIn, checkOut);
-        RoomAvailabilityVO vo = new RoomAvailabilityVO();
-        vo.setRoomTypeId(roomTypeId);
-        vo.setCheckIn(checkIn);
-        vo.setCheckOut(checkOut);
-
-        List<RoomAvailabilityVO.DayStock> dayStocks = new ArrayList<>(rows.size());
-        int min = Integer.MAX_VALUE;
-        for (RoomTypeInventory row : rows) {
-            RoomAvailabilityVO.DayStock d = new RoomAvailabilityVO.DayStock();
-            d.setDate(row.getBizDate());
-            d.setTotal(row.getTotal());
-            d.setBooked(row.getBooked());
-            int available = Math.max(row.getTotal() - row.getBooked(), 0);
-            d.setAvailable(available);
-            dayStocks.add(d);
-            min = Math.min(min, available);
-        }
-        vo.setDays(dayStocks);
-        vo.setMinAvailable(min == Integer.MAX_VALUE ? 0 : min);
-        return vo;
+    public RoomAvailabilityVO availability(Long id, LocalDate checkIn, LocalDate checkOut) {
+        StayDates stay = new StayDates(checkIn, checkOut);
+        int capacity = countSellableRooms(id);
+        Map<LocalDate, RoomTypeInventory> rows = inventory.selectRange(List.of(id), checkIn, checkOut)
+                .stream().collect(Collectors.toMap(RoomTypeInventory::getBizDate, row -> row));
+        List<DayStock> days = stay.nights().stream().map(date -> {
+            RoomTypeInventory row = rows.get(date);
+            DayStock day = new DayStock();
+            day.setDate(date);
+            day.setTotal(row == null ? capacity : row.getTotal());
+            day.setBooked(row == null ? 0 : row.getBooked());
+            day.setAvailable(Math.max(0, day.getTotal() - day.getBooked()));
+            return day;
+        }).toList();
+        RoomAvailabilityVO result = new RoomAvailabilityVO();
+        result.setRoomTypeId(id);
+        result.setCheckIn(checkIn);
+        result.setCheckOut(checkOut);
+        result.setDays(days);
+        result.setMinAvailable(days.stream().mapToInt(DayStock::getAvailable).min().orElse(0));
+        return result;
     }
 
     @Override
-    public Map<Long, Integer> minRemainBatch(List<Long> roomTypeIds,
-                                             LocalDate checkIn, LocalDate checkOut) {
+    public Map<Long, Integer> minRemainBatch(List<Long> ids, LocalDate checkIn, LocalDate checkOut) {
+        boolean dated = checkIn != null || checkOut != null;
+        if (dated) new StayDates(checkIn, checkOut);
+        if (ids.isEmpty()) return Map.of();
         Map<Long, Integer> result = new HashMap<>();
-        if (roomTypeIds == null || roomTypeIds.isEmpty()
-                || checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
-            return result;
-        }
-        List<LocalDate> dates = checkIn.datesUntil(checkOut).collect(Collectors.toList());
-
-        // 一次查出所有房型的物理房间，按房型归并出容量，避免逐个房型 count
-        Map<Long, Integer> totalMap = roomService.lambdaQuery()
-                .in(Room::getRoomTypeId, roomTypeIds)
+        ids.forEach(id -> result.put(id, 0));
+        rooms.lambdaQuery().select(Room::getRoomTypeId)
+                .in(Room::getRoomTypeId, ids)
                 .ne(Room::getStatus, RoomStatusEnum.REPAIR.getCode())
-                .list()
-                .stream()
-                .collect(Collectors.toMap(Room::getRoomTypeId, r -> 1, Integer::sum));
-
-        for (Long roomTypeId : roomTypeIds) {
-            int total = totalMap.getOrDefault(roomTypeId, 0);
-            inventoryMapper.ensureRows(roomTypeId, dates, total);
-            Integer min = inventoryMapper.selectMinRemain(roomTypeId, checkIn, checkOut);
-            result.put(roomTypeId, min == null ? 0 : min);
+                .list().forEach(room -> result.merge(room.getRoomTypeId(), 1, Integer::sum));
+        if (dated) {
+            for (RoomTypeInventory row : inventory.selectRange(ids, checkIn, checkOut)) {
+                result.merge(row.getRoomTypeId(), Math.max(0, row.getTotal() - row.getBooked()), Math::min);
+            }
         }
         return result;
     }
 
     @Override
-    public int countSellableRooms(Long roomTypeId) {
-        // 与下单侧口径一致：只有维修中的房间不计入容量，在住/待清扫仍是可售资源
-        long count = roomService.lambdaQuery()
-                .eq(Room::getRoomTypeId, roomTypeId)
-                .ne(Room::getStatus, RoomStatusEnum.REPAIR.getCode())
-                .count();
-        return (int) count;
+    public int countSellableRooms(Long id) {
+        return Math.toIntExact(rooms.lambdaQuery().eq(Room::getRoomTypeId, id)
+                .ne(Room::getStatus, RoomStatusEnum.REPAIR.getCode()).count());
     }
 }

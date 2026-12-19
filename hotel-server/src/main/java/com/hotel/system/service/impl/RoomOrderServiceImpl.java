@@ -45,7 +45,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
+import com.hotel.system.booking.StayDates;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -75,10 +75,6 @@ public class RoomOrderServiceImpl
     private static final String DISCOUNT_KEY_PREFIX = "hotel:member:discount:";
     private static final String ORDER_SEQ_KEY_PREFIX = "hotel:order:seq:";
 
-    /** 单次预订上限，防止一次占满整年库存 */
-    private static final int MAX_NIGHTS = 30;
-    /** 库存行预热窗口（天） */
-    private static final int INVENTORY_WINDOW_DAYS = 365;
     /** 订单号序列 key 的存活时间（天） */
     private static final long SEQ_KEY_TTL_DAYS = 2L;
 
@@ -118,28 +114,17 @@ public class RoomOrderServiceImpl
     public String createOrder(Long userId, OrderCreateDTO dto) {
         LocalDate checkIn = dto.getCheckIn();
         LocalDate checkOut = dto.getCheckOut();
-        if (checkIn == null || checkOut == null) {
-            throw new BusinessException(400, "入住/退房日期不能为空");
-        }
-        if (!checkOut.isAfter(checkIn)) {
-            throw new BusinessException(400, "退房日期必须晚于入住日期");
-        }
-        if (checkIn.isBefore(LocalDate.now())) {
-            throw new BusinessException(400, "入住日期不能早于今天");
-        }
-
-        long days = ChronoUnit.DAYS.between(checkIn, checkOut);
-        if (days > MAX_NIGHTS) {
-            throw new BusinessException(400, "单次预订不能超过 " + MAX_NIGHTS + " 晚");
-        }
-
-        RoomType roomType = roomTypeService.getById(dto.getRoomTypeId());
-        if (roomType == null || roomType.getStatus() == null || roomType.getStatus() != 1) {
+        List<LocalDate> nights = new StayDates(checkIn, checkOut).nights();
+        int days = nights.size();
+        if (dto.getRoomTypeId() == null) throw new BusinessException("请选择房型");
+        RoomType roomType = roomTypeService.lambdaQuery()
+                .eq(RoomType::getId, dto.getRoomTypeId()).eq(RoomType::getStatus, 1)
+                .last("FOR SHARE").one();
+        if (roomType == null || !hotelService.lambdaQuery()
+                .eq(com.hotel.system.entity.Hotel::getId, roomType.getHotelId())
+                .eq(com.hotel.system.entity.Hotel::getStatus, 1).exists()) {
             throw new BusinessException(404, "房型不存在或已下架");
         }
-
-        // 住宿区间按 [checkIn, checkOut) 展开：住一晚只占一天
-        List<LocalDate> nights = checkIn.datesUntil(checkOut).collect(Collectors.toList());
 
         int total = inventoryService.countSellableRooms(roomType.getId());
         if (total <= 0) {
@@ -167,10 +152,10 @@ public class RoomOrderServiceImpl
         order.setRoomTypeId(roomType.getId());
         // 不锁物理房间：room_id 在支付成功或办理入住时分配
         order.setRoomId(null);
-        order.setRentType(dto.getRentType() != null ? dto.getRentType() : "日租");
+        order.setRentType(roomType.getRentType());
         order.setCheckIn(checkIn);
         order.setCheckOut(checkOut);
-        order.setDays((int) days);
+        order.setDays(days);
         order.setTotalPrice(totalPrice);
         order.setPayPrice(payPrice);
         order.setOrderStatus(OrderStatusEnum.WAIT_PAY.getCode());
@@ -563,7 +548,7 @@ public class RoomOrderServiceImpl
     // ==================== 库存维护 ====================
 
     /**
-     * 重算某房型未来一年的日库存总量（物理房间数变化后调用，例如新增房间、房间转维修）。
+     * 重算某房型未来 90 天的日库存总量（物理房间数变化后调用，例如新增房间、房间转维修）。
      * 只调整 total，不动 booked；已有 booked 大于新 total 的行不会被改写。
      */
     @Override
@@ -571,7 +556,7 @@ public class RoomOrderServiceImpl
     public void initRoomStock(Long roomTypeId) {
         int total = inventoryService.countSellableRooms(roomTypeId);
         LocalDate from = LocalDate.now();
-        List<LocalDate> window = from.datesUntil(from.plusDays(INVENTORY_WINDOW_DAYS))
+        List<LocalDate> window = from.datesUntil(from.plusDays(StayDates.WINDOW))
                 .collect(Collectors.toList());
         inventoryMapper.ensureRows(roomTypeId, window, total);
         int updated = inventoryMapper.refreshTotal(roomTypeId, from, total);

@@ -4,12 +4,9 @@ import com.hotel.system.common.BusinessException;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hotel.system.common.R;
 import com.hotel.system.entity.Hotel;
-import com.hotel.system.entity.Room;
 import com.hotel.system.entity.RoomType;
-import com.hotel.system.enums.RoomStatusEnum;
 import com.hotel.system.service.HotelService;
 import com.hotel.system.service.RoomInventoryService;
-import com.hotel.system.service.RoomService;
 import com.hotel.system.service.RoomTypeService;
 import com.hotel.system.vo.RoomAvailabilityVO;
 import com.hotel.system.vo.RoomTypeDetailVO;
@@ -37,9 +34,6 @@ public class UserRoomTypeController {
 
     @Autowired
     private RoomTypeService roomTypeService;
-
-    @Autowired
-    private RoomService roomService;
 
     @Autowired
     private HotelService hotelService;
@@ -75,12 +69,9 @@ public class UserRoomTypeController {
         Map<Long, String> hotelNameMap = buildHotelNameMap(typeList);
 
         // 带日期时按真实日库存算可订量；不带日期时退化为可售房间总数
-        boolean byDate = checkIn != null && checkOut != null && checkOut.isAfter(checkIn);
-        Map<Long, Integer> remainMap = byDate
-                ? roomInventoryService.minRemainBatch(
-                        typeList.stream().map(RoomType::getId).collect(Collectors.toList()),
-                        checkIn, checkOut)
-                : Map.of();
+        typeList.removeIf(type -> !hotelNameMap.containsKey(type.getHotelId()));
+        Map<Long, Integer> remainMap = roomInventoryService.minRemainBatch(
+                typeList.stream().map(RoomType::getId).toList(), checkIn, checkOut);
 
         for (RoomType type : typeList) {
             RoomTypeVO vo = new RoomTypeVO();
@@ -94,16 +85,14 @@ public class UserRoomTypeController {
             vo.setRentType(type.getRentType());
             vo.setCoverImage(type.getCoverImage());
             vo.setIntro(type.getIntro());
-            vo.setAvailableCount(byDate
-                    ? remainMap.getOrDefault(type.getId(), 0)
-                    : roomInventoryService.countSellableRooms(type.getId()));
+            vo.setAvailableCount(remainMap.getOrDefault(type.getId(), 0));
             voList.add(vo);
         }
 
         return R.success(voList);
     }
 
-    @Operation(summary = "房型详情（可选日期，返回该区间可订量、房号与逐日库存）")
+    @Operation(summary = "房型详情（可选日期，返回该区间可订量与逐日库存）")
     @GetMapping("/detail/{id}")
     public R<RoomTypeDetailVO> detail(
             @PathVariable Long id,
@@ -111,7 +100,7 @@ public class UserRoomTypeController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
         RoomType type = roomTypeService.getById(id);
         if (type == null || type.getStatus() != 1) {
-            throw new BusinessException("房型不存在或已下架");
+            throw new BusinessException(404, "房型不存在或已下架");
         }
 
         RoomTypeDetailVO vo = new RoomTypeDetailVO();
@@ -129,22 +118,15 @@ public class UserRoomTypeController {
         vo.setCoverImage(type.getCoverImage());
         vo.setIntro(type.getIntro());
 
-        // 可售房号：仅作容量参考，下单不锁具体房间（room_id 在支付后分配）
-        LambdaQueryWrapper<Room> roomWrapper = new LambdaQueryWrapper<>();
-        roomWrapper.eq(Room::getRoomTypeId, id)
-                .ne(Room::getStatus, RoomStatusEnum.REPAIR.getCode())
-                .orderByAsc(Room::getRoomNum);
-        List<Room> rooms = roomService.list(roomWrapper);
-        vo.setRoomNums(rooms.stream()
-                .map(Room::getRoomNum)
-                .collect(Collectors.toList()));
-
-        if (checkIn != null && checkOut != null && checkOut.isAfter(checkIn)) {
+        if (hotel == null || !Integer.valueOf(1).equals(hotel.getStatus())) {
+            throw new BusinessException(404, "酒店暂停营业");
+        }
+        if (checkIn != null || checkOut != null) {
             RoomAvailabilityVO availability = roomInventoryService.availability(id, checkIn, checkOut);
             vo.setAvailableCount(availability.getMinAvailable());
             vo.setDays(availability.getDays());
         } else {
-            vo.setAvailableCount(rooms.size());
+            vo.setAvailableCount(roomInventoryService.countSellableRooms(id));
         }
 
         // 评论数和评分暂为 0（Step 10 评论模块完成后回填）
@@ -162,7 +144,7 @@ public class UserRoomTypeController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
         RoomType type = roomTypeService.getById(roomTypeId);
         if (type == null || type.getStatus() != 1) {
-            throw new BusinessException("房型不存在或已下架");
+            throw new BusinessException(404, "房型不存在或已下架");
         }
         return R.success(roomInventoryService.availability(roomTypeId, checkIn, checkOut));
     }
@@ -176,7 +158,7 @@ public class UserRoomTypeController {
             return Map.of();
         }
         List<Hotel> hotels = hotelService.listByIds(hotelIds);
-        return hotels.stream()
+        return hotels.stream().filter(hotel -> Integer.valueOf(1).equals(hotel.getStatus()))
                 .collect(Collectors.toMap(Hotel::getId, Hotel::getName));
     }
 }
