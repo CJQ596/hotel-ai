@@ -84,6 +84,7 @@ public class FileController {
     }
 
     @Operation(summary = "删除文件")
+    @com.hotel.system.annotation.RequiresPerm("hotel:manage")
     @DeleteMapping("/delete")
     public R<Void> delete(
             @Parameter(description = "文件完整URL") @RequestParam String fileUrl) {

@@ -22,35 +22,13 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        // 1. JWT 认证拦截器（先执行）
-        registry.addInterceptor(jwtTokenInterceptor)
-                .addPathPatterns("/**")
-                .excludePathPatterns("/api/login")
-                .excludePathPatterns("/api/token/refresh")
-                .excludePathPatterns("/api/user/login")
-                .excludePathPatterns("/api/file/**")
-                .excludePathPatterns(
-                        "/doc.html",
-                        "/webjars/**",
-                        "/swagger-resources/**",
-                        "/v3/api-docs/**"
-                )
+        registry.addInterceptor(jwtTokenInterceptor).addPathPatterns("/**")
+                .excludePathPatterns("/api/login", "/api/token/refresh", "/api/user/login",
+                        "/api/file/download/**", "/user/hotel", "/user/roomType/list",
+                        "/user/roomType/detail/{id}", "/user/roomType/availability",
+                        "/doc.html", "/webjars/**", "/swagger-resources/**", "/v3/api-docs/**")
                 .order(1);
-
-        // 2. 权限校验拦截器（JWT 认证通过后执行）
-        registry.addInterceptor(permissionInterceptor)
-                .addPathPatterns("/**")
-                .excludePathPatterns("/api/login")
-                .excludePathPatterns("/api/token/refresh")
-                .excludePathPatterns("/api/user/login")
-                .excludePathPatterns("/api/file/**")
-                .excludePathPatterns(
-                        "/doc.html",
-                        "/webjars/**",
-                        "/swagger-resources/**",
-                        "/v3/api-docs/**"
-                )
-                .order(2);
+        registry.addInterceptor(permissionInterceptor).addPathPatterns("/**").order(2);
     }
 
     @Override

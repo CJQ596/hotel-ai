@@ -9,8 +9,6 @@ import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * JWT 工具类
@@ -46,114 +44,23 @@ public class JwtUtil {
         return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
-    /**
-     * 生成访问令牌
-     *
-     * @param userId 用户ID
-     * @param phone  手机号
-     * @return 访问令牌字符串
-     */
-    public String generateAccessToken(Long userId, String phone) {
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("userId", userId);
-        claims.put("phone", phone);
-        claims.put("type", "access");
-        return buildToken(claims, accessTokenExpire);
-    }
-
-    /**
-     * 生成刷新令牌
-     *
-     * @param userId 用户ID
-     * @return 刷新令牌字符串
-     */
-    public String generateRefreshToken(Long userId) {
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("userId", userId);
-        claims.put("type", "refresh");
-        return buildToken(claims, refreshTokenExpire);
-    }
-
-    /**
-     * 构建并签名令牌
-     *
-     * @param claims       令牌载荷
-     * @param expirationMs 有效期（毫秒）
-     * @return 令牌字符串
-     */
-    private String buildToken(Map<String, Object> claims, long expirationMs) {
-        return Jwts.builder()
-                .setClaims(claims)
+    public String issue(Long userId, String session, String type, String id) {
+        long lifetime = "access".equals(type) ? accessTokenExpire : refreshTokenExpire;
+        return Jwts.builder().setId(id)
+                .claim("userId", userId)
+                .claim("sid", session)
+                .claim("type", type)
                 .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + expirationMs))
-                .signWith(getSecretKey())
-                .compact();
+                .setExpiration(new Date(System.currentTimeMillis() + lifetime))
+                .signWith(getSecretKey()).compact();
     }
 
-    /**
-     * 解析并验证令牌签名
-     *
-     * @param token 令牌字符串
-     * @return 令牌载荷
-     */
-    private Claims parseToken(String token) {
-        return Jwts.parserBuilder()
-                .setSigningKey(getSecretKey())
-                .build()
-                .parseClaimsJws(token)
-                .getBody();
-    }
-
-    /**
-     * 从令牌中获取用户ID
-     *
-     * @param token 令牌字符串
-     * @return 用户ID
-     */
-    public Long getUserIdFromToken(String token) {
-        return parseToken(token).get("userId", Long.class);
-    }
-
-    /**
-     * 从令牌中获取手机号
-     *
-     * @param token 令牌字符串
-     * @return 手机号
-     */
-    public String getPhoneFromToken(String token) {
-        return parseToken(token).get("phone", String.class);
-    }
-
-    /**
-     * 校验令牌是否有效（签名正确且未过期）
-     *
-     * @param token 令牌字符串
-     * @return 有效返回 true，令牌为空、签名错误或已过期返回 false
-     */
-    public boolean validateToken(String token) {
-        if (token == null || token.trim().isEmpty()) {
-            return false;
-        }
+    public Claims require(String token, String type) {
         try {
-            Claims claims = parseToken(token);
-            return !claims.getExpiration().before(new Date());
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    /**
-     * 获取令牌剩余有效期
-     *
-     * @param token 令牌字符串
-     * @return 剩余毫秒数，已过期或解析失败返回 0
-     */
-    public long getTokenRemainingMillis(String token) {
-        try {
-            Claims claims = parseToken(token);
-            return Math.max(0, claims.getExpiration().getTime() - System.currentTimeMillis());
-        } catch (Exception e) {
-            return 0;
+            return Jwts.parserBuilder().setSigningKey(getSecretKey()).require("type", type)
+                    .build().parseClaimsJws(token).getBody();
+        } catch (io.jsonwebtoken.JwtException | IllegalArgumentException ex) {
+            throw new com.hotel.system.common.BusinessException(40101, "登录已失效，请重新登录");
         }
     }
 }

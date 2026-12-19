@@ -34,6 +34,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.springframework.test.web.servlet.MockMvc;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -49,6 +52,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>前置：本机 Docker 处于运行状态（Testcontainers 需要拉取 mysql:8.0 / redis:7-alpine）。
  */
+@org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 @SpringBootTest
 class BookingInventoryIT {
 
@@ -379,6 +383,45 @@ class BookingInventoryIT {
         assertThat(bookedOf(date)).isEqualTo(1);
         assertThat(roomOrderService.getById(healthy).getOrderStatus()).isEqualTo(6);
         assertThat(bookedOf(date.plusDays(2))).isZero();
+    }
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private com.fasterxml.jackson.databind.ObjectMapper json;
+
+    @Test
+    void publicCatalogAndSessionLifecycle() throws Exception {
+        mvc.perform(get("/user/roomType/list")).andExpect(jsonPath("$.code").value(200));
+        mvc.perform(get("/user/roomType/list").param("checkIn", "2099-01-01"))
+                .andExpect(jsonPath("$.code").value(400));
+        mvc.perform(get("/user/order/page")).andExpect(jsonPath("$.code").value(401));
+        mvc.perform(post("/api/file/upload")).andExpect(jsonPath("$.code").value(401));
+        var response = mvc.perform(post("/api/user/login").param("phone", "13900000001")
+                        .param("code", "123456")).andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.user.password").doesNotExist())
+                .andReturn().getResponse();
+        var data = json.readTree(response.getContentAsByteArray()).get("data");
+        String access = data.get("accessToken").asText();
+        String refresh = data.get("refreshToken").asText();
+        mvc.perform(get("/admin/roomOrder/page").header("Authorization", "Bearer " + access))
+                .andExpect(jsonPath("$.code").value(403));
+        mvc.perform(get("/user/order/page").header("Authorization", "Bearer " + refresh))
+                .andExpect(jsonPath("$.code").value(40101));
+        mvc.perform(post("/api/token/refresh").param("refreshToken", access))
+                .andExpect(jsonPath("$.code").value(40101));
+        var rotated = mvc.perform(post("/api/token/refresh").param("refreshToken", refresh))
+                .andExpect(jsonPath("$.code").value(200)).andReturn().getResponse();
+        String next = json.readTree(rotated.getContentAsByteArray()).path("data").path("refreshToken").asText();
+        mvc.perform(post("/api/token/refresh").param("refreshToken", refresh))
+                .andExpect(jsonPath("$.code").value(401));
+        mvc.perform(post("/api/logout").header("Authorization", "Bearer " + access))
+                .andExpect(jsonPath("$.code").value(200));
+        mvc.perform(get("/user/order/page").header("Authorization", "Bearer " + access))
+                .andExpect(jsonPath("$.code").value(401));
+        mvc.perform(post("/api/token/refresh").param("refreshToken", next))
+                .andExpect(jsonPath("$.code").value(401));
     }
 
     // ==================== 辅助 ====================
