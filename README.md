@@ -1,103 +1,92 @@
-# 酒店预订系统 · 库存一致性改造与 AI 服务集成
+# 栖程酒店 · Qicheng Hotel
 
-> 一个基于 Spring Boot 3 的酒店预订系统后端。当前处于**重构准备阶段**：
-> 已完成后端死代码清理与问题盘点，核心改造（按日库存模型、鉴权收敛、统一错误模型）尚未开始。
+Vue 3 与 Spring Boot 3 前后端分离的酒店预订项目。游客按日期查房，住客下单和模拟支付，前台登记同行住客、分配房号并办理退房。项目保留原仓库地址和 Maven 坐标。
 
----
+![栖程酒店客房列表，使用演示数据](docs/rooms.png)
 
-## 当前状态
+## 先看设计
 
-| 模块 | 状态 |
-|------|------|
-| `hotel-server`（Spring Boot 后端） | ✅ 可编译（`mvn compile` 通过，208 class）、27 个 Controller / 111 个接口；启动需 MySQL + Redis |
-| `hotel-frontend`（Vue 前端） | ❌ 未开始 |
-| `services/ai`（Python AI 服务） | ❌ 未开始 |
-| 单元测试 | ❌ 无 |
-| 版本控制 | ✅ 已初始化（master） |
+| 文档 | 用途 |
+|---|---|
+| [重构方案](docs/REFACTOR.md) | 目录、依赖、组件图、ER 图、状态机、交易流程和回退 |
+| [需求与验收](docs/PRD.md) | 当前功能边界、行为与测试 |
+| [接口契约](docs/openapi.yaml) | 预订及前台的 20 条 OpenAPI 路径 |
+| [空库初始化](docs/hotel_db.sql) · [只读对账](docs/check-inventory.sql) | 29 张表与演示房型、占用和房态检查 |
+| [变更与已知限制](docs/重构评估与路线图.md) | 升级注意事项和后续工作 |
 
-**已知缺陷与修复计划见 [docs/重构评估与路线图.md](docs/重构评估与路线图.md)** —— 该文档包含 16 项问题的证据、目标架构与四阶段路线图。在读完它之前，请勿把本项目当作可上线系统。
+## 本机启动
 
----
+使用 JDK 17、Maven 3.9、Node.js 22、MySQL 8、Redis。以下 PowerShell 命令从仓库根目录运行。默认连接 localhost:3306/hotel_db 和 localhost:6379 的逻辑库 0。Redis 本地无需密码。数据库用户名默认为 root。
 
-## 技术栈
+### 1. 检查数据库
 
-- Java 17 / Spring Boot 3.3.5
-- MyBatis-Plus 3.5.9 / MySQL 8
-- Redis + Redisson（缓存、分布式锁）
-- JWT（jjwt 0.11.5，双 Token）
-- Knife4j（OpenAPI 3 文档）
-- 阿里云 OSS（文件存储，支持本地存储降级）
+已有按日库存表的库直接执行只读检查。先检查第一组超时订单，再决定是否启动定时任务。其他结果集应为空。
 
----
-
-## 目录结构
-
-```
-.
-├── pom.xml                     # 父 POM
-├── hotel-server/               # 后端服务
-│   ├── pom.xml
-│   └── src/main/
-│       ├── java/com/hotel/system/
-│       │   ├── annotation/     # @RequiresPerm、@LogRecord
-│       │   ├── aspect/         # 操作日志 AOP
-│       │   ├── common/         # 统一返回体 R、分页参数
-│       │   ├── config/         # Security / Redis / Redisson / Knife4j / Web
-│       │   ├── controller/     # 27 个 Controller（用户端 /admin /cleaner）
-│       │   ├── dto/ entity/ enums/ mapper/
-│       │   ├── interceptor/    # JWT 认证、权限校验、全局异常
-│       │   ├── service/impl/   # 业务实现
-│       │   ├── task/           # 定时任务、异步日志消费
-│       │   ├── util/           # RedisUtil / LockUtil / JwtUtil / AesUtil
-│       │   └── vo/
-│       └── resources/application.yaml
-└── docs/                       # 设计文档、接口文档、测试文档
+```powershell
+mysql -h localhost -u root -p hotel_db -e "source docs/check-inventory.sql"
 ```
 
----
+仅全新环境需要创建空库并导入一次。脚本要求调用者选库，不含 DROP 和 USE。旧版缺表时先备份并在副本上迁移。
 
-## 快速开始
-
-前置：JDK 17、Maven 3.9+、MySQL 8、Redis 6+。
-
-```bash
-# 1. 建库并导入表结构（注意：SQL 里注释写的是 hotel_system，实际配置连的是 hotel_db）
-mysql -uroot -p -e "CREATE DATABASE hotel_db DEFAULT CHARSET utf8mb4;"
-mysql -uroot -p hotel_db < docs/hotel_db.sql
-
-# 2. 复制 application-local.example.yml 为 application-local.yml 并填写密钥
-#    （application-local.yml 已被 .gitignore 忽略，不会提交）
-cp hotel-server/src/main/resources/application-local.example.yml \
-   hotel-server/src/main/resources/application-local.yml
-
-# 3. 编译并启动
-mvn -DskipTests compile
-mvn spring-boot:run -pl hotel-server
+```powershell
+mysql -h localhost -u root -p -e "CREATE DATABASE hotel_db CHARACTER SET utf8mb4"
+mysql --default-character-set=utf8mb4 -h localhost -u root -p hotel_db -e "source docs/hotel_db.sql"
 ```
 
-启动后接口文档：<http://localhost:8080/doc.html>
+### 2. 启动后端
 
----
+```powershell
+./scripts/setup-local.ps1
+mvn -pl hotel-server spring-boot:run
+```
 
-## 文档索引
+首次运行脚本会提示输入 MySQL 密码并生成本地密钥，已有 hotel-server/config/application-local.yml 时保持原样。旧项目升级要沿用原 JWT、AES 密钥和 IV。将原资源目录的本机配置复制到 hotel-server/config/，参照 [模板](hotel-server/src/main/resources/application-local.example.yml) 补充 server.address 和 app 配置。不要将真实凭据提交到 Git。
 
-| 文档 | 内容 |
-|------|------|
-| [PRD · 需求规格](docs/PRD.md) | **先读这个**：v1 范围（6 模块 / 30 条需求）、ER 图、状态机、时序图、不变量、可执行验收标准、v2 待办 |
-| [重构评估与路线图](docs/重构评估与路线图.md) | 现状诊断：16 项问题及证据、目标架构、多 Agent 方案、四阶段路线图 |
-| [数据库定义](docs/hotel_db.sql) | 29 张表 / 40 外键 / 索引 / 种子数据（含按日库存模型） |
-| [学习文档](docs/学习文档.md) | **现状实现**说明：技术栈、包结构、各模块实现与踩坑记录（随重构逐步过时） |
-| [Redis 使用文档](docs/Redis使用文档.md) | RedisUtil / LockUtil 用法、Key 规范、看门狗原理、锁与事务边界 |
+启动时使用 hotel-server 作为工作目录。后端为 [127.0.0.1:8080](http://127.0.0.1:8080/doc.html)，可以查看 [完整 API 定义](http://127.0.0.1:8080/v3/api-docs)。运行 JAR 时也要从 hotel-server 目录启动，以加载外部 config 目录。
 
-> 关系说明：PRD 描述**要建成什么样**；重构评估描述**现在哪里不对**；学习文档描述**现在的代码怎么写的**。
-> 旧的手工 curl 测试文档与接口文档已移除 —— 接口契约将以 `openapi.yaml` 重新建立。
+默认每分钟扫描未支付订单。检查历史库时可在启动前设置 `$env:APP_JOBS_ENABLED='false'` 暂停所有定时任务。确认历史数据后设置 `$env:APP_JOBS_ENABLED='true'` 并重新启动。任务暂停期间到期订单无法支付，仍会占用库存，需手动取消或恢复任务。
 
----
+### 3. 启动网页
 
-## 业务范围
+在另一个终端运行以下命令。
 
-酒店/房型/房间管理 · 房间预订与支付 · 入住登记 · 线上点餐 · 会员积分与优惠券 ·
-评论/回复/点赞/举报 · 收藏与标签 · 保洁任务状态机 · RBAC 权限 · 操作日志 · 实名认证
+```powershell
+Set-Location hotel-frontend
+npm.cmd ci
+npm.cmd run dev -- --host 127.0.0.1
+```
 
-数据模型共 **29 张表**；现状代码提供 **111 个 HTTP 接口**（契约将按 PRD 重新定义）。
+打开 [栖程酒店](http://127.0.0.1:5173/rooms)。本地 Vite 将 /gateway 转发至 127.0.0.1:8080。可用 HOTEL_API 指定开发代理目标。部署 dist 时配置同样的反向代理并移除 /gateway 前缀，或在构建时设置 VITE_API_BASE_URL。Vue Router 使用 history 模式，页面路由需回退至 index.html。
 
+## 走一遍预订流程
+
+1. 列表选择酒店和日期，进入房型详情。当天演示入住可使用「今天 1 晚」。
+2. 点击「登录后预订」。输入演示手机号和本地 app.auth.demo-code。模板默认验证码为 `123456`，首次登录自动注册。使用虚构测试数据。仅在本机演示时开启 app.demo.enabled。
+3. 登录会返回原日期。点击「立即预订」，到我的订单查看应付金额。可取消待支付单，或点击支付并确认模拟支付。支付成功后显示待入住。
+4. 使用具备 order:manage 的账号登录前台管理。全新演示库没有默认管理员。先用另一个测试手机号登录，确认本人账号，再由数据库管理者执行以下 SQL。仅限空库种子角色，替换手机号后运行。
+
+```sql
+INSERT INTO user_role (user_id, role_id)
+SELECT u.id, r.id FROM user u JOIN role r ON r.role_name = '前台操作员'
+WHERE u.phone = '替换为已注册的前台手机号' AND u.is_deleted = 0
+  AND NOT EXISTS (SELECT 1 FROM user_role ur WHERE ur.user_id = u.id AND ur.role_id = r.id);
+```
+
+5. 重新登录前台账号。打开订单，登记 1 至 10 位住客，确认入住后查看酒店及房号。办理退房后房间进入待清扫。已有保洁任务完成或管理员核实清扫完成后恢复空闲。前台账号的订单权限覆盖全部酒店。
+
+## 测试与交付
+
+```powershell
+# 不依赖外部服务的单元测试
+mvn test
+# 需要 MySQL root 临时建库权限和专用 Redis 逻辑库 15
+./scripts/test-local.ps1
+# 另一种方式，使用 Docker 的临时 MySQL 和 Redis
+mvn -pl hotel-server package '-Dtest=*Test,*IT'
+# 前端类型检查与打包
+npm.cmd --prefix hotel-frontend run build
+```
+
+本地脚本只删除当次创建的随机测试库，Redis 测试使用独立逻辑库，不执行清库。GitHub Actions 在功能分支推送和面向 master 的拉取请求上执行容器测试及网页构建。完整验证范围见 [验收记录](docs/PRD.md)。
+
+项目供本地开发演示。短信、真实收款、已支付退款和跨店数据隔离均未接入。演示登录与模拟支付默认依赖显式配置，不能将演示环境公开部署。
