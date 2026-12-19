@@ -52,10 +52,26 @@ export interface RoomTypeVO {
   availableCount?: number
 }
 
+export interface DayStock {
+  date: string
+  total: number
+  booked: number
+  available: number
+}
+
+export interface RoomAvailability {
+  roomTypeId: number
+  checkIn: string
+  checkOut: string
+  minAvailable: number
+  days: DayStock[]
+}
+
 export interface RoomTypeDetailVO extends RoomTypeVO {
   commentCount?: number
   avgScore?: number
   roomNums?: string[]
+  days?: DayStock[]
 }
 
 export interface RoomVO {

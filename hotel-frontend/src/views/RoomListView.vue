@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import dayjs from 'dayjs'
 import { getHotel, getRoomTypes } from '@/api/room'
 import type { HotelInfo, RoomTypeVO } from '@/types'
 import RoomCard from '@/components/RoomCard.vue'
@@ -13,6 +14,16 @@ const loading = ref(false)
 const rentType = ref('')
 const sort = ref('price_asc')
 const rentTypes = ref<string[]>([])
+
+// 默认查「明天 1 晚」，与详情页快捷选择一致；有日期才能算出真实余房
+const dateRange = ref<[string, string] | null>([
+  dayjs().add(1, 'day').format('YYYY-MM-DD'),
+  dayjs().add(2, 'day').format('YYYY-MM-DD')
+])
+
+function disablePast(date: Date) {
+  return dayjs(date).isBefore(dayjs().startOf('day'))
+}
 
 async function loadHotel() {
   try {
@@ -27,7 +38,9 @@ async function loadRooms() {
   try {
     rooms.value = await getRoomTypes({
       rentType: rentType.value || undefined,
-      sort: sort.value
+      sort: sort.value,
+      checkIn: dateRange.value?.[0],
+      checkOut: dateRange.value?.[1]
     })
     if (!rentType.value) {
       rentTypes.value = Array.from(new Set(rooms.value.map((r) => r.rentType || '日租')))
@@ -37,7 +50,17 @@ async function loadRooms() {
   }
 }
 
-watch([rentType, sort], loadRooms)
+function openDetail(room: RoomTypeVO) {
+  router.push({
+    path: `/rooms/${room.id}`,
+    query: {
+      checkIn: dateRange.value?.[0],
+      checkOut: dateRange.value?.[1]
+    }
+  })
+}
+
+watch([rentType, sort, dateRange], loadRooms)
 
 onMounted(() => {
   loadHotel()
@@ -62,6 +85,17 @@ onMounted(() => {
 
     <div class="toolbar">
       <div class="filters">
+        <el-date-picker
+          v-model="dateRange"
+          type="daterange"
+          range-separator="至"
+          start-placeholder="入住"
+          end-placeholder="退房"
+          value-format="YYYY-MM-DD"
+          :disabled-date="disablePast"
+          :clearable="false"
+          style="width: 260px"
+        />
         <el-select v-model="rentType" placeholder="出租类型" style="width: 150px">
           <el-option label="全部类型" value="" />
           <el-option v-for="t in rentTypes" :key="t" :label="t" :value="t" />
@@ -71,7 +105,7 @@ onMounted(() => {
           <el-option label="价格从高到低" value="price_desc" />
         </el-select>
       </div>
-      <span class="muted">共 {{ rooms.length }} 个房型</span>
+      <span class="muted">共 {{ rooms.length }} 个房型，可订量为所选日期区间的真实余房</span>
     </div>
 
     <div v-loading="loading" class="room-grid-wrap">
@@ -80,7 +114,7 @@ onMounted(() => {
           v-for="room in rooms"
           :key="room.id"
           :room="room"
-          @select="router.push(`/rooms/${room.id}`)"
+          @select="openDetail(room)"
         />
       </div>
       <el-empty v-else-if="!loading" description="暂无可预订房型" />

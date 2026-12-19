@@ -1,21 +1,25 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
-import { getRoomTypeDetail } from '@/api/room'
+import { getAvailability, getRoomTypeDetail } from '@/api/room'
 import { createOrder } from '@/api/order'
-import type { RoomTypeDetailVO } from '@/types'
+import type { RoomAvailability, RoomTypeDetailVO } from '@/types'
 import ImageFallback from '@/components/ImageFallback.vue'
 import { formatMoney } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
 const detail = ref<RoomTypeDetailVO | null>(null)
+const availability = ref<RoomAvailability | null>(null)
 const loading = ref(false)
+const stockLoading = ref(false)
 const submitting = ref(false)
-const checkIn = ref('')
-const checkOut = ref('')
+
+// 从列表页带过来的日期优先，否则默认明天 1 晚
+const checkIn = ref<string>((route.query.checkIn as string) || dayjs().add(1, 'day').format('YYYY-MM-DD'))
+const checkOut = ref<string>((route.query.checkOut as string) || dayjs().add(2, 'day').format('YYYY-MM-DD'))
 
 const nights = computed(() => {
   if (!checkIn.value || !checkOut.value) return 0
@@ -27,6 +31,17 @@ const totalPrice = computed(() => {
   if (!detail.value || nights.value <= 0) return 0
   return Number(detail.value.price) * nights.value
 })
+
+const minAvailable = computed(
+  () => availability.value?.minAvailable ?? detail.value?.availableCount ?? 0
+)
+
+// 逐日条优先用最新一次可用性查询的结果，切日期后立刻刷新
+const dayStocks = computed(() => availability.value?.days ?? detail.value?.days ?? [])
+
+const soldOutDates = computed(
+  () => (availability.value?.days || []).filter((d) => d.available <= 0).map((d) => d.date)
+)
 
 function disablePast(date: Date) {
   return dayjs(date).isBefore(dayjs().startOf('day'))
@@ -47,6 +62,39 @@ async function loadDetail() {
   }
 }
 
+async function loadAvailability() {
+  if (!detail.value || nights.value <= 0) {
+    availability.value = null
+    return
+  }
+  stockLoading.value = true
+  try {
+    availability.value = await getAvailability(detail.value.id, checkIn.value, checkOut.value)
+  } catch {
+    availability.value = null
+  } finally {
+    stockLoading.value = false
+  }
+}
+
+function shortDate(date: string) {
+  return dayjs(date).format('MM-DD')
+}
+
+function weekday(date: string) {
+  return ['日', '一', '二', '三', '四', '五', '六'][dayjs(date).day()]
+}
+
+watch([checkIn, checkOut], () => {
+  if (!detail.value) return
+  if (nights.value <= 0 || nights.value > 30) {
+    // 区间非法时清空余房视图，避免展示上一段日期的数字
+    availability.value = null
+    return
+  }
+  loadAvailability()
+})
+
 async function handleBook() {
   if (!detail.value) return
   if (!checkIn.value || !checkOut.value) {
@@ -61,8 +109,12 @@ async function handleBook() {
     ElMessage.warning('单次最多预订 30 晚')
     return
   }
-  if ((detail.value.availableCount ?? 0) <= 0) {
-    ElMessage.warning('该房型暂无可订房间')
+  if (minAvailable.value <= 0) {
+    ElMessage.warning(
+      soldOutDates.value.length
+        ? `${soldOutDates.value.join('、')} 已满房，请调整日期`
+        : '该房型在所选日期已无可订房间'
+    )
     return
   }
 
@@ -81,7 +133,10 @@ async function handleBook() {
   }
 }
 
-onMounted(loadDetail)
+onMounted(async () => {
+  await loadDetail()
+  await loadAvailability()
+})
 </script>
 
 <template>
@@ -104,11 +159,37 @@ onMounted(loadDetail)
           <div class="meta-row">
             <span v-if="detail.area">面积 {{ detail.area }}㎡</span>
             <span v-if="detail.bedNum">{{ detail.bedNum }} 床</span>
-            <span>可订 {{ detail.availableCount ?? 0 }} 间</span>
+            <span :class="{ 'sold-out-text': minAvailable <= 0 }">
+              {{ nights > 0 ? `所选日期可订 ${minAvailable} 间` : `共 ${minAvailable} 间` }}
+            </span>
           </div>
           <p v-if="detail.intro" class="intro">{{ detail.intro }}</p>
+
+          <div v-if="dayStocks.length" class="stock-strip" v-loading="stockLoading">
+            <div class="stock-strip-title">
+              <span class="muted">逐日余房</span>
+              <span v-if="soldOutDates.length" class="sold-out-text">
+                含满房日期，无法整段预订
+              </span>
+            </div>
+            <div class="stock-days">
+              <div
+                v-for="day in dayStocks"
+                :key="day.date"
+                class="stock-day"
+                :class="{ 'is-full': day.available <= 0 }"
+              >
+                <div class="stock-day-date">{{ shortDate(day.date) }}</div>
+                <div class="stock-day-week">周{{ weekday(day.date) }}</div>
+                <div class="stock-day-left">
+                  {{ day.available > 0 ? `余 ${day.available}` : '满房' }}
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div v-if="detail.roomNums?.length" class="room-nums">
-            <span class="muted">空闲房间：</span>
+            <span class="muted">房号（容量参考，支付后分配）：</span>
             <el-tag v-for="num in detail.roomNums" :key="num" size="small" class="room-tag">
               {{ num }}
             </el-tag>
@@ -118,7 +199,8 @@ onMounted(loadDetail)
             type="info"
             :closable="false"
             show-icon
-            title="演示说明：可售数量来自现有库存模型，仅用于演示下单流程。"
+            title="库存按天独立占用：任一天满房，整段预订都会被拒绝。"
+            description="下单只占用房型的按日库存，不锁定具体房号；支付成功后才分配房间。"
           />
         </div>
       </div>
@@ -169,13 +251,21 @@ onMounted(loadDetail)
           </div>
         </div>
 
+        <div class="remain-row">
+          <span class="muted">所选日期可订</span>
+          <span class="remain-value" :class="{ 'sold-out-text': minAvailable <= 0 }">
+            {{ minAvailable }} 间
+          </span>
+        </div>
+
         <el-button
           type="primary"
           class="book-btn"
           :loading="submitting"
+          :disabled="minAvailable <= 0"
           @click="handleBook"
         >
-          立即预订
+          {{ minAvailable <= 0 ? '所选日期已满房' : '立即预订' }}
         </el-button>
       </div>
     </div>
@@ -248,6 +338,79 @@ onMounted(loadDetail)
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.stock-strip {
+  margin-top: 18px;
+  border-top: 1px dashed #e5e7eb;
+  padding-top: 14px;
+}
+
+.stock-strip-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.stock-days {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.stock-day {
+  flex: 0 0 66px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 8px 4px;
+  text-align: center;
+  background: #f9fafb;
+}
+
+.stock-day.is-full {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.stock-day-date {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f3a5f;
+}
+
+.stock-day-week {
+  font-size: 11px;
+  color: #9ca3af;
+  margin-top: 2px;
+}
+
+.stock-day-left {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #059669;
+}
+
+.stock-day.is-full .stock-day-left {
+  color: #dc2626;
+}
+
+.sold-out-text {
+  color: #dc2626;
+}
+
+.remain-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.remain-value {
+  font-weight: 600;
 }
 
 .stock-note {

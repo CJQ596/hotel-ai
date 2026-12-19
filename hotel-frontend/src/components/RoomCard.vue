@@ -19,7 +19,9 @@ defineEmits<{ (e: 'select'): void }>()
       <div class="room-meta">
         <span v-if="room.area">{{ room.area }}㎡</span>
         <span v-if="room.bedNum">{{ room.bedNum }} 床</span>
-        <span class="muted">可订 {{ room.availableCount ?? 0 }} 间</span>
+        <span :class="{ 'full-text': (room.availableCount ?? 0) <= 0 }">
+          {{ (room.availableCount ?? 0) > 0 ? `可订 ${room.availableCount} 间` : '所选日期已满' }}
+        </span>
       </div>
       <div class="room-footer">
         <span class="price">{{ formatMoney(room.price) }}</span>
@@ -70,6 +72,11 @@ defineEmits<{ (e: 'select'): void }>()
   margin-top: 10px;
   font-size: 13px;
   color: #4b5563;
+}
+
+.full-text {
+  color: #dc2626;
+  font-weight: 600;
 }
 
 .room-footer {

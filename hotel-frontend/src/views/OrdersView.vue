@@ -115,6 +115,12 @@ async function openDetail(order: OrderVO) {
       <el-table-column label="房型" min-width="130">
         <template #default="{ row }">{{ row.typeName || `房型 ${row.roomTypeId}` }}</template>
       </el-table-column>
+      <el-table-column label="房间" width="100">
+        <template #default="{ row }">
+          <span v-if="row.roomNum">{{ row.roomNum }}</span>
+          <el-tag v-else size="small" type="info">待分配</el-tag>
+        </template>
+      </el-table-column>
       <el-table-column label="日期" min-width="190">
         <template #default="{ row }">{{ row.checkIn }} ~ {{ row.checkOut }}</template>
       </el-table-column>
