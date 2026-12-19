@@ -1,0 +1,366 @@
+package com.hotel.system.booking;
+
+import com.hotel.system.common.BusinessException;
+import com.hotel.system.dto.OrderCreateDTO;
+import com.hotel.system.service.RoomInventoryService;
+import com.hotel.system.service.RoomOrderService;
+import com.hotel.system.vo.RoomAvailabilityVO;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * 库存一致性集成测试：真实 MySQL + Redis 容器。
+ *
+ * <p>验证三件事，它们正是「按日库存」模型存在的理由：
+ * <ol>
+ *   <li>并发下单不超卖（200 线程抢 10 间房，只能成功 10 单）</li>
+ *   <li>不同日期互不影响（某天满房不影响其他日期）</li>
+ *   <li>取消后库存精确归还（按 order_room_hold 逐日回滚）</li>
+ * </ol>
+ *
+ * <p>前置：本机 Docker 处于运行状态（Testcontainers 需要拉取 mysql:8.0 / redis:7-alpine）。
+ */
+@SpringBootTest
+class BookingInventoryTest {
+
+    /** 每个测试用例自建的房型容量 */
+    private static final int CAPACITY = 10;
+    /** 并发线程数：远大于容量，用来制造「抢」的场景 */
+    private static final int THREADS = 200;
+
+    private static final AtomicInteger SEQ = new AtomicInteger();
+
+    private static final MySQLContainer<?> MYSQL =
+            new MySQLContainer<>(DockerImageName.parse("mysql:8.0"))
+                    .withDatabaseName("hotel_db")
+                    .withUsername("hotel")
+                    .withPassword("hotel")
+                    .withUrlParam("allowMultiQueries", "true")
+                    .withUrlParam("serverTimezone", "Asia/Shanghai");
+
+    private static final GenericContainer<?> REDIS =
+            new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
+                    .withExposedPorts(6379);
+
+    static {
+        // 必须在 Spring 上下文启动前完成：建表 + 起 Redis
+        MYSQL.start();
+        REDIS.start();
+        initSchema();
+    }
+
+    @DynamicPropertySource
+    static void overrideProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        registry.add("spring.datasource.username", MYSQL::getUsername);
+        registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "20");
+
+        registry.add("spring.data.redis.host", REDIS::getHost);
+        registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+
+        registry.add("jwt.secret", () -> "intellihotel-test-secret-key-must-be-long-enough-48b");
+        registry.add("hotel.security.aes-key", () -> "MDEyMzQ1Njc4OWFiY2RlZg==");
+        registry.add("hotel.security.aes-iv", () -> "MDEyMzQ1Njc4OWFiY2RlZg==");
+
+        registry.add("file.storage.type", () -> "local");
+        registry.add("file.storage.local-path", () -> "target/test-uploads");
+
+        // 测试里不打印 SQL，失败时只看断言
+        registry.add("mybatis-plus.configuration.log-impl",
+                () -> "org.apache.ibatis.logging.nologging.NoLoggingImpl");
+        registry.add("logging.level.com.hotel.system", () -> "warn");
+    }
+
+    @Autowired
+    private RoomOrderService roomOrderService;
+
+    @Autowired
+    private RoomInventoryService inventoryService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private Long userId;
+    private Long roomTypeId;
+
+    @BeforeEach
+    void setUp() {
+        userId = ensureUser();
+        roomTypeId = createRoomTypeWithRooms(CAPACITY);
+    }
+
+    // ==================== 用例 ====================
+
+    @Test
+    @DisplayName("200 线程抢 10 间房：只有 10 单成功，每天 booked 恰好等于容量")
+    void concurrentBookingNeverOversells() throws Exception {
+        LocalDate checkIn = LocalDate.now().plusDays(30);
+        LocalDate checkOut = checkIn.plusDays(3);
+
+        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+        CountDownLatch startGate = new CountDownLatch(1);
+        List<Future<Boolean>> futures = new ArrayList<>();
+        for (int i = 0; i < THREADS; i++) {
+            futures.add(pool.submit(() -> {
+                startGate.await();
+                try {
+                    roomOrderService.createOrder(userId, order(checkIn, checkOut));
+                    return true;
+                } catch (BusinessException e) {
+                    return false;   // 满房被正确拒绝
+                }
+            }));
+        }
+        startGate.countDown();
+
+        int success = 0;
+        for (Future<Boolean> future : futures) {
+            if (future.get(120, TimeUnit.SECONDS)) {
+                success++;
+            }
+        }
+        pool.shutdown();
+
+        assertThat(success)
+                .as("成功订单数必须等于房型容量，多一单就是超卖")
+                .isEqualTo(CAPACITY);
+
+        List<LocalDate> nights = checkIn.datesUntil(checkOut).toList();
+        assertThat(nights).hasSize(3);
+        for (LocalDate night : nights) {
+            assertThat(bookedOf(night))
+                    .as("%s 的 booked 应为 %d", night, CAPACITY)
+                    .isEqualTo(CAPACITY);
+        }
+
+        assertThat(countOrders())
+                .as("数据库里的待支付订单数应与成功数一致，不能有幽灵订单")
+                .isEqualTo(CAPACITY);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM order_room_hold WHERE room_type_id = ?",
+                Integer.class, roomTypeId))
+                .as("每个成功订单占 3 天，应有 30 条占用明细")
+                .isEqualTo(CAPACITY * 3);
+    }
+
+    @Test
+    @DisplayName("某天满房不影响其他日期：这正是旧版「一个计数器 + 锁死房间」做不到的")
+    void fullDateDoesNotBlockOtherDates() {
+        LocalDate busyDay = LocalDate.now().plusDays(40);
+        LocalDate otherDay = busyDay.plusDays(1);
+
+        for (int i = 0; i < CAPACITY; i++) {
+            roomOrderService.createOrder(userId, order(busyDay, busyDay.plusDays(1)));
+        }
+        assertThat(bookedOf(busyDay)).isEqualTo(CAPACITY);
+
+        // 同日再订：必须被拒绝
+        assertThatThrownBy(() -> roomOrderService.createOrder(userId, order(busyDay, busyDay.plusDays(1))))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("已满房");
+
+        // 隔壁日期：必须照常可订
+        String orderNo = roomOrderService.createOrder(userId, order(otherDay, otherDay.plusDays(1)));
+        assertThat(orderNo).isNotBlank();
+        assertThat(bookedOf(otherDay)).isEqualTo(1);
+        assertThat(bookedOf(busyDay)).as("订隔壁日期不能影响满房那天").isEqualTo(CAPACITY);
+    }
+
+    @Test
+    @DisplayName("取消订单按天精确归还：取消一单后可重新订同一日期")
+    void cancelReleasesExactly() {
+        LocalDate checkIn = LocalDate.now().plusDays(50);
+        LocalDate checkOut = checkIn.plusDays(2);
+
+        List<Long> orderIds = new ArrayList<>();
+        for (int i = 0; i < CAPACITY; i++) {
+            String orderNo = roomOrderService.createOrder(userId, order(checkIn, checkOut));
+            orderIds.add(jdbc.queryForObject(
+                    "SELECT id FROM room_order WHERE order_no = ?", Long.class, orderNo));
+        }
+        assertThat(bookedOf(checkIn)).isEqualTo(CAPACITY);
+        assertThat(bookedOf(checkIn.plusDays(1))).isEqualTo(CAPACITY);
+
+        roomOrderService.cancelOrder(orderIds.get(0));
+
+        assertThat(bookedOf(checkIn)).isEqualTo(CAPACITY - 1);
+        assertThat(bookedOf(checkIn.plusDays(1))).isEqualTo(CAPACITY - 1);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM order_room_hold WHERE room_type_id = ?",
+                Integer.class, roomTypeId))
+                .as("取消后占用明细应被删除，避免重复归还")
+                .isEqualTo((CAPACITY - 1) * 2);
+
+        // 库存归还后应能重新订回满房
+        roomOrderService.createOrder(userId, order(checkIn, checkOut));
+        assertThat(bookedOf(checkIn)).isEqualTo(CAPACITY);
+        assertThat(bookedOf(checkIn.plusDays(1))).isEqualTo(CAPACITY);
+    }
+
+    @Test
+    @DisplayName("重复取消不会重复归还库存")
+    void doubleCancelIsIdempotent() {
+        LocalDate checkIn = LocalDate.now().plusDays(60);
+        String orderNo = roomOrderService.createOrder(userId, order(checkIn, checkIn.plusDays(1)));
+        Long orderId = jdbc.queryForObject(
+                "SELECT id FROM room_order WHERE order_no = ?", Long.class, orderNo);
+
+        roomOrderService.cancelOrder(orderId);
+        assertThat(bookedOf(checkIn)).isZero();
+
+        assertThatThrownBy(() -> roomOrderService.cancelOrder(orderId))
+                .isInstanceOf(BusinessException.class);
+        assertThat(bookedOf(checkIn))
+                .as("第二次取消不能再减 booked")
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("前台余房视图与下单判定同源：空表自动补库存行，余量随订单变化")
+    void availabilityReflectsRealInventory() {
+        LocalDate checkIn = LocalDate.now().plusDays(80);
+        LocalDate checkOut = checkIn.plusDays(3);
+
+        // 首次查询：表里还没有库存行，应按物理房间数幂等补齐
+        RoomAvailabilityVO before = inventoryService.availability(roomTypeId, checkIn, checkOut);
+        assertThat(before.getMinAvailable()).isEqualTo(CAPACITY);
+        assertThat(before.getDays()).hasSize(3);
+        assertThat(before.getDays()).allSatisfy(d -> {
+            assertThat(d.getAvailable()).isEqualTo(CAPACITY);
+            assertThat(d.getBooked()).isZero();
+        });
+
+        // 订 3 单 3 晚：每天占用 3 间
+        for (int i = 0; i < 3; i++) {
+            roomOrderService.createOrder(userId, order(checkIn, checkOut));
+        }
+        RoomAvailabilityVO after = inventoryService.availability(roomTypeId, checkIn, checkOut);
+        assertThat(after.getMinAvailable()).isEqualTo(CAPACITY - 3);
+        assertThat(after.getDays()).allSatisfy(
+                d -> assertThat(d.getAvailable()).isEqualTo(CAPACITY - 3));
+
+        // 只把首日订到满：首日应标满房，次日仍有 7 间
+        for (int i = 0; i < CAPACITY - 3; i++) {
+            roomOrderService.createOrder(userId, order(checkIn, checkIn.plusDays(1)));
+        }
+        RoomAvailabilityVO partial = inventoryService.availability(roomTypeId, checkIn, checkOut);
+        assertThat(partial.getMinAvailable()).as("任一天满房，整段就不可订").isZero();
+        assertThat(partial.getDays().get(0).getAvailable()).isZero();
+        assertThat(partial.getDays().get(1).getAvailable()).isEqualTo(CAPACITY - 3);
+        assertThat(partial.getDays().get(2).getAvailable()).isEqualTo(CAPACITY - 3);
+
+        // 列表页用的批量接口必须与单查口径一致
+        assertThat(inventoryService.minRemainBatch(List.of(roomTypeId), checkIn, checkOut))
+                .containsEntry(roomTypeId, partial.getMinAvailable());
+    }
+
+    // ==================== 辅助 ====================
+
+    private OrderCreateDTO order(LocalDate checkIn, LocalDate checkOut) {
+        OrderCreateDTO dto = new OrderCreateDTO();
+        dto.setRoomTypeId(roomTypeId);
+        dto.setCheckIn(checkIn);
+        dto.setCheckOut(checkOut);
+        dto.setRentType("日租");
+        return dto;
+    }
+
+    private int bookedOf(LocalDate bizDate) {
+        Integer booked = jdbc.queryForObject(
+                "SELECT booked FROM room_type_inventory WHERE room_type_id = ? AND biz_date = ?",
+                Integer.class, roomTypeId, bizDate);
+        return booked == null ? 0 : booked;
+    }
+
+    private int countOrders() {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM room_order WHERE room_type_id = ? AND order_status = 1",
+                Integer.class, roomTypeId);
+        return count == null ? 0 : count;
+    }
+
+    private Long ensureUser() {
+        String phone = "13900000001";
+        Integer exists = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user WHERE phone = ?", Integer.class, phone);
+        if (exists == null || exists == 0) {
+            jdbc.update("INSERT INTO user (phone, password, password_set, username, status) " +
+                    "VALUES (?, 'x', 1, 'tester', 1)", phone);
+        }
+        return jdbc.queryForObject("SELECT id FROM user WHERE phone = ?", Long.class, phone);
+    }
+
+    private Long createRoomTypeWithRooms(int capacity) {
+        int seq = SEQ.incrementAndGet();
+        String typeName = "并发测试房型-" + seq;
+        jdbc.update("INSERT INTO room_type (hotel_id, type_name, price, area, bed_num, rent_type, intro, status) " +
+                "VALUES (1, ?, 100.00, 30, 2, '日租', '压测用', 1)", typeName);
+        Long typeId = jdbc.queryForObject(
+                "SELECT id FROM room_type WHERE type_name = ?", Long.class, typeName);
+        for (int i = 1; i <= capacity; i++) {
+            jdbc.update("INSERT INTO room (hotel_id, room_type_id, room_num, floor, status) " +
+                    "VALUES (1, ?, ?, ?, 1)", typeId, "T" + seq + "-" + i, 1);
+        }
+        return typeId;
+    }
+
+    // ==================== schema 初始化 ====================
+
+    private static void initSchema() {
+        Path schema = locateSchema();
+        try {
+            String raw = Files.readString(schema, StandardCharsets.UTF_8);
+            // 容器已建好 hotel_db，这里去掉建库与 USE 语句
+            String sql = raw
+                    .replaceAll("(?is)CREATE\\s+DATABASE[^;]*;", "")
+                    .replaceAll("(?is)USE\\s+`?hotel_db`?\\s*;", "");
+            try (Connection conn = DriverManager.getConnection(
+                    MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+                 Statement st = conn.createStatement()) {
+                st.execute(sql);
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("初始化测试库失败，schema=" + schema, e);
+        }
+    }
+
+    private static Path locateSchema() {
+        for (Path dir = Paths.get("").toAbsolutePath(); dir != null; dir = dir.getParent()) {
+            Path candidate = dir.resolve("docs").resolve("hotel_db.sql");
+            if (Files.exists(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("找不到 docs/hotel_db.sql");
+    }
+}

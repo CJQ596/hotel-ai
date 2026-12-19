@@ -93,7 +93,7 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
         order.setPayPrice(totalPrice);
         order.setPayStatus(0);
         order.setOrderStatus(FoodOrderStatus.WAIT_PAY.getCode());
-        order.setDeliveryTime(15);
+        order.setEstimateMinutes(15);
         order.setCustomerName(customer.getCustomerName());
         order.setCustomerPhone(customer.getCustomerPhone());
         order.setCreateTime(LocalDateTime.now());
@@ -188,7 +188,7 @@ public class FoodOrderServiceImpl extends ServiceImpl<FoodOrderMapper, FoodOrder
         vo.setPayStatusDesc(order.getPayStatus() == 1 ? "已支付" : "未支付");
         vo.setOrderStatus(order.getOrderStatus());
         vo.setOrderStatusDesc(FoodOrderStatus.getDescByCode(order.getOrderStatus()));
-        vo.setDeliveryTime(order.getDeliveryTime());
+        vo.setDeliveryTime(order.getEstimateMinutes());
         vo.setItems(items);
         vo.setPayTime(order.getPayTime());
         vo.setCreateTime(order.getCreateTime());

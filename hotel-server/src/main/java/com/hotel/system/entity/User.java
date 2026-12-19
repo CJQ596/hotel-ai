@@ -10,31 +10,61 @@ import java.time.LocalDateTime;
 
 /**
  * 用户实体类
- * 对应的数据库表为：user
+ * <p>对应数据库表：user</p>
  */
 @Data
-@TableName("user") //Mybatis-Plus绑定对应的数据库表名
+@TableName("user")
 public class User {
 
-    @TableId(type = IdType.AUTO) // 设置主键类型为自增
+    /**
+     * 用户ID，主键自增
+     */
+    @TableId(type = IdType.AUTO)
     private Long id;
 
+    /**
+     * 手机号，登录账号
+     */
     private String phone;
 
+    /**
+     * 登录密码（加密存储），序列化时忽略，避免泄露
+     */
     @JsonIgnore
     private String password;
 
+    /**
+     * 是否已设置密码：0-否，1-是
+     */
     private Integer passwordSet;
 
+    /**
+     * 用户昵称
+     */
     private String username;
 
+    /**
+     * 用户头像地址
+     */
     private String avatar;
 
+    /**
+     * 账号状态：0-禁用，1-正常
+     */
     private Integer status;
 
-    private LocalDateTime createTime; // 创建时间
+    /**
+     * 创建时间
+     */
+    private LocalDateTime createTime;
 
-    private LocalDateTime updateTime; // 更新时间
+    /**
+     * 更新时间
+     */
+    private LocalDateTime updateTime;
 
-    private Integer isDeleted; //逻辑删除 0否 1是
+    /**
+     * 逻辑删除标记：0-未删除，1-已删除
+     */
+    private Integer isDeleted;
 }
