@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "npm run dev:web",
+    "dev:all": "node scripts/start-portals.mjs",
     "check": "vue-tsc --noEmit",
     "build": "npm run check && npm run build:web && npm run build:admin && npm run build:cleaner",
     "dev:web": "vite --mode web",
