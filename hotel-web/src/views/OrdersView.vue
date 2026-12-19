@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OrderActions from '../components/OrderActions.vue'
 import { onMounted, ref, watch } from 'vue'
 import { ElTable, ElTableColumn, ElPagination, ElDrawer, ElTabs, ElTabPane, ElDescriptions, ElDescriptionsItem, ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/http'
@@ -155,6 +156,20 @@ async function openDetail(order: OrderVO) {
       <el-tab-pane v-for="tab in tabs" :key="tab.value" :label="tab.label" :name="tab.value" />
     </el-tabs>
 
+    <div v-loading="loading" class="mobile-orders">
+      <article v-for="row in orders" :key="row.id">
+        <header><strong>{{ row.hotelName }} · {{ row.typeName }}</strong>
+          <el-tag :type="orderStatusType(row.orderStatus)">{{ orderStatusLabel(row.orderStatus) }}</el-tag>
+        </header>
+        <p>{{ row.checkIn }} 至 {{ row.checkOut }} · {{ row.days }} 晚</p>
+        <p class="muted">{{ row.orderNo }} <span v-if="row.roomNum"> · 房号 {{ row.roomNum }}</span></p>
+        <footer><b class="price">{{ formatMoney(row.payPrice ?? row.totalPrice) }}</b>
+          <OrderActions :row="row" :acting-id="actingId" @refund="refund" @pay="startPay"
+            @review="review=$event; score=5; content=''" @detail="openDetail" @cancel="handleCancel" />
+        </footer>
+      </article>
+      <el-empty v-if="!loading && !orders.length" description="暂无订单"/>
+    </div>
     <el-table v-loading="loading" :data="orders" stripe class="order-table" empty-text="暂无订单">
       <el-table-column prop="orderNo" label="订单号" min-width="190" />
       <el-table-column label="房型" min-width="130">
@@ -163,7 +178,7 @@ async function openDetail(order: OrderVO) {
       <el-table-column label="房间" width="100">
         <template #default="{ row }">
           <span v-if="row.roomNum">{{ row.roomNum }}</span>
-          <span v-else-if="row.orderStatus === 6">—</span>
+          <span v-else-if="[6,7].includes(row.orderStatus)">—</span>
           <el-tag v-else size="small" type="info">待分配</el-tag>
         </template>
       </el-table-column>
@@ -186,28 +201,8 @@ async function openDetail(order: OrderVO) {
 
       <el-table-column label="操作" width="155" fixed="right">
         <template #default="{ row }">
-          <el-button v-if="[2,3].includes(row.orderStatus)" link type="danger" :loading="actingId === row.id" @click="refund(row as OrderVO)">退款</el-button>
-          <el-button v-if="[4,5].includes(row.orderStatus)" link type="primary" @click="$router.push('/dining/' + row.id)">{{ row.orderStatus === 4 ? '点餐' : '餐单' }}</el-button>
-          <el-button v-if="row.orderStatus === 5" link type="primary" @click="review=row as OrderVO; score=5; content=''">评价</el-button>
-          <el-button link type="primary" @click="openDetail(row as OrderVO)">详情</el-button>
-          <el-button
-            v-if="row.orderStatus === 1"
-            link
-            type="success"
-            :loading="actingId === row.id"
-            @click="startPay(row as OrderVO)"
-          >
-            支付
-          </el-button>
-          <el-button
-            v-if="row.orderStatus === 1"
-            link
-            type="danger"
-            :loading="actingId === row.id"
-            @click="handleCancel(row as OrderVO)"
-          >
-            取消
-          </el-button>
+          <OrderActions :row="row as OrderVO" :acting-id="actingId" @refund="refund" @pay="startPay"
+            @review="review=$event; score=5; content=''" @detail="openDetail" @cancel="handleCancel" />
         </template>
       </el-table-column>
     </el-table>
@@ -246,7 +241,7 @@ async function openDetail(order: OrderVO) {
           </el-descriptions-item>
           <el-descriptions-item label="酒店">{{ detail.hotelName || '-' }}</el-descriptions-item>
           <el-descriptions-item label="房型">{{ detail.typeName || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="房间">{{ detail.roomNum || (detail.orderStatus === 6 ? '—' : '入住时分配') }}</el-descriptions-item>
+          <el-descriptions-item label="房间">{{ detail.roomNum || ([6,7].includes(detail.orderStatus) ? '—' : '入住时分配') }}</el-descriptions-item>
           <el-descriptions-item label="日期">
             {{ detail.checkIn }} ~ {{ detail.checkOut }}（{{ detail.days }} 晚）
           </el-descriptions-item>
@@ -281,5 +276,16 @@ async function openDetail(order: OrderVO) {
 
 .detail-body {
   min-height: 120px;
+}
+.mobile-orders { display:none }
+@media(max-width:720px) {
+  .order-table { display:none }
+  .mobile-orders { display:block }
+  article { background:white; padding:16px; margin-bottom:14px; border-radius:16px; font-size:14px }
+  article header, article footer { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
+  article header { justify-content:space-between; color:var(--brand) }
+  article footer { border-top:1px solid #eee; padding-top:10px }
+  article .price { margin-right:auto; font-size:16px }
+  .pager { overflow:auto; justify-content:start }
 }
 </style>

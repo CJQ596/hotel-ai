@@ -84,6 +84,7 @@ export interface RoomVO {
 }
 
 export interface OrderVO {
+  hotelName?: string | null
   id: number
   orderNo: string
   userId: number
@@ -108,7 +109,6 @@ export interface OrderVO {
 }
 
 export interface OrderDetailVO extends OrderVO {
-  hotelName?: string | null
   customerName?: string | null
   customerPhone?: string | null
   checkInTime?: string | null

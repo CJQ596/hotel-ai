@@ -101,5 +101,8 @@ a { color: var(--brand); }
   .app-header .el-menu--horizontal .el-menu-item { padding: 0 7px; font-size: 13px; }
   .app-header .el-button { padding: 6px; }
   .app-main { padding: 12px; }
+  .app-header .el-menu--horizontal .el-menu-item { padding: 0 5px; }
+  .app-header .el-menu { min-width: 0; }
+  .app-header .brand { font-size: 15px; }
   .el-message-box { max-width: 92vw; }
 }

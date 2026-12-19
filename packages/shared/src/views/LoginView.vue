@@ -62,7 +62,7 @@ async function handleSubmit() {
         </el-button>
       </el-form>
 
-      <p class="login-hint">首次登录将自动注册。演示环境请使用本地配置的验证码。</p>
+      <p class="login-hint">{{ title ? '请使用已授权的员工账号。' : '首次登录将自动注册。' }}演示环境请使用本地配置的验证码。</p>
       <router-link v-if="!title" class="quick-links" to="/rooms">返回查房</router-link>
     </div>
   </div>
