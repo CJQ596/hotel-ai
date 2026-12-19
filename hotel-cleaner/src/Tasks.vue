@@ -97,7 +97,7 @@ async function act(task:Task, action:'accept'|'finish'|'error') {
 .summary { position:relative; padding:22px; border-radius:20px; background:linear-gradient(105deg,#123f37,#256351); color:#f3e7c8; font-size:14px }
 .summary h1 { font-size:26px; margin:14px 0 0; color:white }
 .summary button { position:absolute; right:16px; top:16px; color:#fff; padding:10px }
-button { border:none; cursor:pointer; font:inherit; background:none; min-height:44px }
+.summary button,.tabs button { border:none; cursor:pointer; font:inherit; background:none; min-height:44px }
 .tabs,.buttons { display:flex; margin:16px 0 }
 .tabs { padding:4px; background:#e6ece6; border-radius:14px }
 .tabs button { flex:1; color:var(--muted) }
