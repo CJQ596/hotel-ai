@@ -13,9 +13,9 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["packages/shared/src/*"]
     },
     "types": ["vite/client", "node"]
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.vue", "vite.config.ts"]
+  "include": ["hotel-*/src/**/*.ts", "hotel-*/src/**/*.vue", "packages/shared/src/**/*", "vite.config.ts"]
 }

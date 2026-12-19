@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { login } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
 
+const props = defineProps<{ title?: string, permissions?: string[] }>()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -24,10 +25,14 @@ async function handleSubmit() {
   loading.value = true
   try {
     const result = await login(form.phone, form.code)
+    if (props.permissions && !props.permissions.some(p => result.user.permissions?.includes(p))) {
+      ElMessage.warning('该账号没有此工作台的访问权限，请联系管理员')
+      return
+    }
     auth.setLogin(result)
     ElMessage.success('登录成功')
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/rooms'
-    await router.replace(/^\/(rooms|orders|admin\/orders)(\/|\?|$)/.test(redirect) ? redirect : '/rooms')
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+    await router.replace(/^\/[a-z]+(\/|\?|$)/.test(redirect) ? redirect : '/')
   } finally {
     loading.value = false
   }
@@ -38,7 +43,7 @@ async function handleSubmit() {
   <div class="login-page">
     <div class="login-card">
       <div class="login-brand">栖程酒店</div>
-      <p class="login-subtitle">登录后继续预订或查看订单</p>
+      <p class="login-subtitle">{{ title || '登录后继续预订或查看订单' }}</p>
 
       <el-form label-position="top" @submit.prevent="handleSubmit">
         <el-form-item label="手机号">
@@ -53,12 +58,12 @@ async function handleSubmit() {
           :loading="loading"
           native-type="submit"
         >
-          登录 / 自动注册
+          {{ title ? '登录工作台' : '登录 / 自动注册' }}
         </el-button>
       </el-form>
 
       <p class="login-hint">首次登录将自动注册。演示环境请使用本地配置的验证码。</p>
-      <router-link class="quick-links" to="/rooms">返回查房</router-link>
+      <router-link v-if="!title" class="quick-links" to="/rooms">返回查房</router-link>
     </div>
   </div>
 </template>

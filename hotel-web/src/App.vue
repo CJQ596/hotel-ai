@@ -13,7 +13,7 @@ const auth = useAuthStore()
 
 const showNav = computed(() => route.name !== 'login')
 const activeNav = computed(() => {
-  if (route.path.startsWith('/admin')) return '/admin/orders'
+  if (route.path.startsWith('/me')) return '/me'
   if (route.path.startsWith('/orders')) return '/orders'
   return '/rooms'
 })
@@ -45,7 +45,7 @@ async function handleLogout() {
       <el-menu :default-active="activeNav" mode="horizontal" :ellipsis="false" router class="nav">
         <el-menu-item index="/rooms">房型预订</el-menu-item>
         <el-menu-item index="/orders">我的订单</el-menu-item>
-        <el-menu-item v-if="auth.canManage" index="/admin/orders">前台管理</el-menu-item>
+        <el-menu-item index="/me">个人中心</el-menu-item>
       </el-menu>
       <div v-if="auth.isLoggedIn" class="user-box">
         <span class="username">{{ auth.user?.username || auth.user?.phone }}</span>

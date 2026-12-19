@@ -17,7 +17,7 @@ dist/
 .env
 .env.*
 !.env.example
-hotel-frontend/**/*.local
+*.local
 application-local.yml
 application-local.yaml
 application-dev.yml

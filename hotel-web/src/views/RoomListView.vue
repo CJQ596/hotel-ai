@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { dateAt, dateError, disableOutsideWindow } from '@/utils/stay'
 import { getRoomTypes } from '@/api/room'
 import type { RoomTypeVO } from '@/types'
-import RoomCard from '@/components/RoomCard.vue'
+import RoomCard from '../components/RoomCard.vue'
 
 const route = useRoute()
 const router = useRouter()

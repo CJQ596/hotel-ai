@@ -24,15 +24,12 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: hotel-frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: hotel-frontend/package-lock.json
+          cache-dependency-path: package-lock.json
       - run: npm ci --no-audit --no-fund --replace-registry-host=always --registry=https://registry.npmjs.org/
       - run: npm run build

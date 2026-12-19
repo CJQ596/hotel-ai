@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { ElTable, ElTableColumn, ElPagination, ElDrawer, ElDatePicker, ElResult, ElMessage, ElMessageBox } from 'element-plus'
-import { adminCancel, adminCheckIn, adminFinish, getAdminOrders } from '@/api/admin'
+import { adminCancel, adminCheckIn, adminFinish, getAdminOrders } from '../api/admin'
 import { ApiError } from '@/api/http'
 import { dateAt } from '@/utils/stay'
-import type { Guest } from '@/api/admin'
+import type { Guest } from '../api/admin'
 import type { AdminOrderVO } from '@/types'
 import { formatMoney, orderStatusLabel, orderStatusType } from '@/utils/format'
 

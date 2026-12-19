@@ -64,6 +64,7 @@ export const api = {
   get: <T>(url: string, params?: Record<string, unknown>) => request<T>({ url, params }),
   post: <T>(url: string, params?: Record<string, unknown>, data?: unknown) =>
     request<T>({ method: 'POST', url, params, data }),
+  put: <T>(url: string, data: unknown) => request<T>({ method: 'PUT', url, data }),
   delete: <T>(url: string, params?: Record<string, unknown>) =>
     request<T>({ method: 'DELETE', url, params })
 }

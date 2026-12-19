@@ -1,4 +1,4 @@
-import { api } from './http'
+import { api } from '@/api/http'
 import type { AdminOrderVO, PageResult } from '@/types'
 
 export function getAdminOrders(params: {
