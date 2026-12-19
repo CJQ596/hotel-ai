@@ -153,10 +153,10 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
                 throw new BusinessException("任务状态已变更，请刷新后重试");
             }
 
-            Room room = roomService.getById(task.getRoomId());
-            if (room != null && !RoomStatusEnum.CLEANING.getCode().equals(room.getStatus())) {
-                room.setStatus(RoomStatusEnum.CLEANING.getCode());
-                roomService.updateById(room);
+            if (!roomService.lambdaUpdate().eq(Room::getId, task.getRoomId())
+                    .in(Room::getStatus, RoomStatusEnum.FREE.getCode(), RoomStatusEnum.CLEANING.getCode())
+                    .set(Room::getStatus, RoomStatusEnum.CLEANING.getCode()).update()) {
+                throw new BusinessException(409, "当前房间无法清扫");
             }
         } finally {
             lockUtil.unlock(lock);
@@ -192,10 +192,10 @@ public class CleanTaskServiceImpl extends ServiceImpl<CleanTaskMapper, CleanTask
                 throw new BusinessException("任务状态已变更，请刷新后重试");
             }
 
-            Room room = roomService.getById(task.getRoomId());
-            if (room != null) {
-                room.setStatus(RoomStatusEnum.FREE.getCode());
-                roomService.updateById(room);
+            if (!roomService.lambdaUpdate().eq(Room::getId, task.getRoomId())
+                    .eq(Room::getStatus, RoomStatusEnum.CLEANING.getCode())
+                    .set(Room::getStatus, RoomStatusEnum.FREE.getCode()).update()) {
+                throw new BusinessException(409, "房间已不在清扫状态");
             }
         } finally {
             lockUtil.unlock(lock);

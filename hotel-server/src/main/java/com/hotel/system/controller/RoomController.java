@@ -6,7 +6,7 @@ import com.hotel.system.annotation.RequiresPerm;
 import com.hotel.system.common.PageQuery;
 import com.hotel.system.common.R;
 import com.hotel.system.entity.Room;
-import com.hotel.system.service.RoomOrderService;
+import com.hotel.system.booking.RoomCapacityService;
 import com.hotel.system.service.RoomService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,7 +24,7 @@ public class RoomController {
     private RoomService roomService;
 
     @Autowired
-    private RoomOrderService roomOrderService;
+    private RoomCapacityService capacity;
 
     @RequiresPerm("room:manage")
     @Operation(summary = "分页获取房间列表")
@@ -52,9 +52,7 @@ public class RoomController {
     @Operation(summary = "新增房间")
     @PostMapping("/save")
     public R<Void> save(@RequestBody Room room){
-        roomService.save(room);
-        // 容量变化后重算日库存 total，前台「可订 N 间」随之更新
-        roomOrderService.initRoomStock(room.getRoomTypeId());
+        capacity.save(room, true);
         return R.success();
     }
 
@@ -62,12 +60,7 @@ public class RoomController {
     @Operation(summary = "修改房间")
     @PutMapping("/update")
     public R<Void> update(@RequestBody Room room){
-        Room old = roomService.getById(room.getId());
-        roomService.updateById(room);
-        if (old != null && !old.getRoomTypeId().equals(room.getRoomTypeId())) {
-            roomOrderService.initRoomStock(old.getRoomTypeId());
-        }
-        roomOrderService.initRoomStock(room.getRoomTypeId());
+        capacity.save(room, false);
         return R.success();
     }
 
@@ -75,11 +68,7 @@ public class RoomController {
     @Operation(summary = "删除房间")
     @DeleteMapping("/delete/{id}")
     public R<Void> delete(@PathVariable Long id){
-        Room room = roomService.getById(id);
-        roomService.removeById(id);
-        if (room != null) {
-            roomOrderService.initRoomStock(room.getRoomTypeId());
-        }
+        capacity.remove(List.of(id));
         return R.success();
     }
 
@@ -87,15 +76,11 @@ public class RoomController {
     @Operation(summary = "批量删除房间")
     @DeleteMapping("/batchDelete")
     public R<Void> delete(@RequestBody List<Long> ids){
-        List<Long> typeIds = roomService.listByIds(ids).stream()
-                .map(Room::getRoomTypeId)
-                .distinct()
-                .collect(java.util.stream.Collectors.toList());
-        roomService.removeByIds(ids);
-        typeIds.forEach(roomOrderService::initRoomStock);
+        capacity.remove(ids);
         return R.success();
     }
 
+    @RequiresPerm("room:manage")
     @Operation(summary = "通过房间类型id查询房间")
     @GetMapping("/list/byTypeId")
     public R<List<Room>> listByTypeId(Long roomTypeId){

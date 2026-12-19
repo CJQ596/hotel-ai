@@ -2,7 +2,12 @@ package com.hotel.system.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
-import com.hotel.system.annotation.LogRecord;
+import com.hotel.system.booking.Guest;
+import com.hotel.system.booking.StayService;
+import com.hotel.system.service.RoomOrderService;
+import com.hotel.system.entity.RoomOrder;
+import com.hotel.system.common.BusinessException;
+import java.util.List;
 import com.hotel.system.annotation.RequiresPerm;
 import com.hotel.system.common.PageQuery;
 import com.hotel.system.common.R;
@@ -22,28 +27,36 @@ public class HotelCustomerController {
     @Autowired
     private HotelCustomerService hotelCustomerService;
 
-    @RequiresPerm("customer:manage")
-    @Operation(summary = "办理入住")
-    @LogRecord("办理入住")
-    @PostMapping("/checkIn")  // 这里也必须是 PostMapping，不是 Get
-    public R checkIn(@RequestBody HotelCustomer hotelCustomer) {
-        hotelCustomerService.checkIn(hotelCustomer);
-        return R.success("入住成功");
+    @Autowired
+    private StayService stays;
+    @Autowired
+    private RoomOrderService orders;
+
+    private Long orderId(String number) {
+        RoomOrder order = orders.lambdaQuery().eq(RoomOrder::getOrderNo, number).one();
+        if (order == null) throw new BusinessException(404, "订单不存在");
+        return order.getId();
     }
 
-    @RequiresPerm("customer:manage")
-    @Operation(summary = "办理退房")
-    @LogRecord("办理退房")
+    @RequiresPerm("order:manage")
+    @Operation(summary = "按订单号登记单人入住，自动分房")
+    @PostMapping("/checkIn")
+    public R<Void> checkIn(@RequestBody HotelCustomer customer) {
+        stays.checkIn(orderId(customer.getOrderNo()), List.of(new Guest(customer.getCustomerName(),
+                customer.getCustomerPhone(), customer.getCustomerIdCard())));
+        return R.success();
+    }
+
+    @RequiresPerm("order:manage")
+    @Operation(summary = "按住客记录办理整单退房")
     @PostMapping("/checkOut/{id}")
-    public R checkOut(@PathVariable Long id) {
-        hotelCustomerService.checkOut(id);
-        return R.success("退房成功");
+    public R<Void> checkOut(@PathVariable Long id) {
+        HotelCustomer customer = hotelCustomerService.getById(id);
+        if (customer == null) throw new BusinessException(404, "入住记录不存在");
+        stays.finish(orderId(customer.getOrderNo()));
+        return R.success();
     }
 
-    /**
-     * 分页条件查询
-     * 完全沿用你项目统一写法 + 支持条件查询
-     */
     @RequiresPerm("customer:manage")
     @Operation(summary = "顾客分页条件查询")
     @GetMapping("/page")

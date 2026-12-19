@@ -25,10 +25,6 @@ public interface RoomOrderService extends IService<RoomOrder> {
 
     void cancelOrder(String orderNo);
 
-    void checkInOrder(Long orderId);
-
-    void finishOrder(Long orderId);
-
     Page<OrderVO> pageUserOrders(Long userId, int pageNum, int pageSize, Integer orderStatus);
 
     Page<OrderVO> pageAllOrders(int pageNum, int pageSize, Integer orderStatus, String orderNo);
@@ -36,8 +32,6 @@ public interface RoomOrderService extends IService<RoomOrder> {
     OrderDetailVO getOrderDetail(Long orderId);
 
     OrderDetailVO getOrderDetail(Long orderId, Long userId);
-
-    void initRoomStock(Long roomTypeId);
 
     void processTimeoutOrders();
 }

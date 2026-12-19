@@ -122,6 +122,25 @@ class BookingInventoryIT {
 
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private StayService stays;
+    @Autowired
+    private RoomCapacityService capacity;
+
+    @Test
+    void repairThatWouldOversellRollsBack() {
+        LocalDate today = LocalDate.now(StayDates.ZONE);
+        Long first = book(today, 1);
+        for (int i = 1; i < CAPACITY; i++) book(today, 1);
+        var room = new com.hotel.system.entity.Room();
+        room.setId(jdbc.queryForObject("SELECT MIN(id) FROM room WHERE room_type_id=?", Long.class, roomTypeId));
+        room.setStatus(4);
+        assertThatThrownBy(() -> capacity.save(room, false)).isInstanceOf(BusinessException.class);
+        assertThat(inventoryService.countSellableRooms(roomTypeId)).isEqualTo(CAPACITY);
+        roomOrderService.cancelOrder(first);
+        capacity.save(room, false);
+        assertThat(inventoryService.availability(roomTypeId, today, today.plusDays(1)).getMinAvailable()).isZero();
+    }
 
     private Long userId;
     private Long roomTypeId;
@@ -310,6 +329,56 @@ class BookingInventoryIT {
         assertThat(inventoryService.availability(roomTypeId, start, start.plusDays(1))
                 .getMinAvailable()).isEqualTo(CAPACITY);
         assertThat(countOrders()).isEqualTo(CAPACITY);
+    }
+
+    private Long book(LocalDate start, int nights) {
+        String number = roomOrderService.createOrder(userId, order(start, start.plusDays(nights)));
+        return jdbc.queryForObject("SELECT id FROM room_order WHERE order_no=?", Long.class, number);
+    }
+
+    @Test
+    void paymentAndCheckInHaveSeparateEffects() {
+        Long id = book(LocalDate.now(StayDates.ZONE), 2);
+        assertThatThrownBy(() -> roomOrderService.payOrder(id, userId + 1))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("不存在");
+        roomOrderService.payOrder(id, userId);
+        assertThat(roomOrderService.getById(id).getRoomId()).isNull();
+        assertThatThrownBy(() -> roomOrderService.payOrder(id, userId)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> roomOrderService.cancelOrder(id)).isInstanceOf(BusinessException.class);
+        List<Guest> guests = List.of(new Guest("测试甲", "13900000001", "110000200001010001"),
+                new Guest("测试乙", "13900000002", "110000200001010002"));
+        stays.checkIn(id, guests);
+        var order = roomOrderService.getById(id);
+        assertThat(order.getOrderStatus()).isEqualTo(4);
+        assertThat(order.getRoomId()).isNotNull();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM hotel_customer WHERE room_id=? "
+                + "AND status=1 AND customer_id_card NOT IN (?,?)", Integer.class,
+                order.getRoomId(), guests.get(0).idCard(), guests.get(1).idCard())).isEqualTo(2);
+        assertThatThrownBy(() -> stays.checkIn(id, guests)).isInstanceOf(BusinessException.class);
+        stays.finish(id);
+        assertThat(roomOrderService.getById(id).getOrderStatus()).isEqualTo(5);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM hotel_customer WHERE room_id=? AND status=2",
+                Integer.class, order.getRoomId())).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT status FROM room WHERE id=?", Integer.class,
+                order.getRoomId())).isEqualTo(3);
+        assertThatThrownBy(() -> stays.finish(id)).isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void timeoutOfDamagedOrderRollsBackWithoutBlockingNextOrder() {
+        LocalDate date = LocalDate.now(StayDates.ZONE).plusDays(10);
+        Long broken = book(date, 2);
+        Long healthy = book(date.plusDays(2), 1);
+        jdbc.update("UPDATE room_order SET create_time=DATE_SUB(NOW(),INTERVAL 31 MINUTE) WHERE id IN (?,?)",
+                broken, healthy);
+        jdbc.update("UPDATE room_type_inventory SET booked=0 WHERE room_type_id=? AND biz_date=?",
+                roomTypeId, date.plusDays(1));
+        assertThatThrownBy(() -> roomOrderService.payOrder(healthy, userId)).isInstanceOf(BusinessException.class);
+        roomOrderService.processTimeoutOrders();
+        assertThat(roomOrderService.getById(broken).getOrderStatus()).isEqualTo(1);
+        assertThat(bookedOf(date)).isEqualTo(1);
+        assertThat(roomOrderService.getById(healthy).getOrderStatus()).isEqualTo(6);
+        assertThat(bookedOf(date.plusDays(2))).isZero();
     }
 
     // ==================== 辅助 ====================

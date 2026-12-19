@@ -16,7 +16,9 @@ import com.hotel.system.entity.User;
 import com.hotel.system.entity.UserMember;
 import com.hotel.system.enums.OrderStatusEnum;
 import com.hotel.system.enums.PayStatusEnum;
-import com.hotel.system.enums.RoomStatusEnum;
+import com.hotel.system.booking.StayDates;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import com.hotel.system.mapper.MemberLevelMapper;
 import com.hotel.system.mapper.OrderRoomHoldMapper;
 import com.hotel.system.mapper.RoomOrderMapper;
@@ -45,7 +47,6 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import com.hotel.system.booking.StayDates;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -62,8 +63,8 @@ import java.util.stream.Collectors;
  * 因此不需要分布式锁。订单占用哪些天由 {@code order_room_hold} 逐日记录，
  * 取消/超时时按行释放，天然支持任意日期区间。
  *
- * <p><b>物理房间</b>：下单只锁房型库存，{@code room_id} 在支付成功或办理入住时
- * 才分配（表注释「支付后写入」）。{@code room.status} 只表达当下物理状态
+ * <p><b>物理房间</b>：下单只锁房型库存，{@code room_id} 在办理入住时
+ * 才分配。{@code room.status} 只表达当下物理状态
  * （空闲/在住/清扫/维修），不表达「被预订」。
  */
 @Slf4j
@@ -106,6 +107,10 @@ public class RoomOrderServiceImpl
     private OrderRoomHoldMapper holdMapper;
     @Autowired
     private RoomInventoryService inventoryService;
+    @Autowired
+    private TransactionTemplate transactions;
+    @Value("${app.demo.enabled:false}")
+    private boolean demoEnabled;
 
     // ==================== 创建订单 ====================
 
@@ -150,7 +155,7 @@ public class RoomOrderServiceImpl
         order.setOrderNo(orderNo);
         order.setUserId(userId);
         order.setRoomTypeId(roomType.getId());
-        // 不锁物理房间：room_id 在支付成功或办理入住时分配
+        // 不锁物理房间：room_id 在办理入住时分配
         order.setRoomId(null);
         order.setRentType(roomType.getRentType());
         order.setCheckIn(checkIn);
@@ -160,8 +165,8 @@ public class RoomOrderServiceImpl
         order.setPayPrice(payPrice);
         order.setOrderStatus(OrderStatusEnum.WAIT_PAY.getCode());
         order.setPayStatus(PayStatusEnum.UNPAID.getCode());
-        order.setCreateTime(LocalDateTime.now());
-        order.setUpdateTime(LocalDateTime.now());
+        order.setCreateTime(LocalDateTime.now(StayDates.ZONE));
+        order.setUpdateTime(LocalDateTime.now(StayDates.ZONE));
         save(order);
 
         holdMapper.insertBatch(orderNo, roomType.getId(), nights);
@@ -189,8 +194,7 @@ public class RoomOrderServiceImpl
             throw new BusinessException(409, "订单不可支付");
         }
 
-        tryAssignRoom(orderId, order.getRoomTypeId());
-        paymentService.markPaid(order.getOrderNo(), "SIM" + System.currentTimeMillis());
+        paymentService.markPaid(order.getOrderNo(), "SIM-" + order.getOrderNo());
         memberPointsService.initUserMember(order.getUserId());
         BigDecimal paidPrice = order.getPayPrice() != null ? order.getPayPrice() : order.getTotalPrice();
         memberPointsService.earnPoints(order.getUserId(), paidPrice.intValue(),
@@ -199,13 +203,15 @@ public class RoomOrderServiceImpl
     }
 
     private boolean markPaid(Long orderId, Long userId, BigDecimal payPrice) {
+        if (!demoEnabled) throw new BusinessException(403, "模拟支付未启用");
         LambdaUpdateWrapper<RoomOrder> uw = new LambdaUpdateWrapper<>();
         uw.eq(RoomOrder::getId, orderId)
                 .eq(RoomOrder::getOrderStatus, OrderStatusEnum.WAIT_PAY.getCode())
+                .gt(RoomOrder::getCreateTime, LocalDateTime.now(StayDates.ZONE).minusMinutes(30))
                 .set(RoomOrder::getOrderStatus, OrderStatusEnum.PAID_CONFIRM.getCode())
                 .set(RoomOrder::getPayStatus, PayStatusEnum.PAID.getCode())
-                .set(RoomOrder::getPayTime, LocalDateTime.now())
-                .set(RoomOrder::getUpdateTime, LocalDateTime.now());
+                .set(RoomOrder::getPayTime, LocalDateTime.now(StayDates.ZONE))
+                .set(RoomOrder::getUpdateTime, LocalDateTime.now(StayDates.ZONE));
         if (payPrice != null) {
             uw.set(RoomOrder::getPayPrice, payPrice);
         }
@@ -236,12 +242,12 @@ public class RoomOrderServiceImpl
         BigDecimal pointsDiscount = BigDecimal.valueOf(usePoints)
                 .divide(BigDecimal.valueOf(MemberPointsService.POINTS_PER_YUAN), 2,
                         java.math.RoundingMode.DOWN);
-        BigDecimal maxDiscount = order.getTotalPrice();
+        BigDecimal maxDiscount = order.getPayPrice() == null ? order.getTotalPrice() : order.getPayPrice();
         if (pointsDiscount.compareTo(maxDiscount) > 0) {
             pointsDiscount = maxDiscount;
             usePoints = maxDiscount.multiply(BigDecimal.valueOf(MemberPointsService.POINTS_PER_YUAN)).intValue();
         }
-        BigDecimal payPrice = order.getTotalPrice().subtract(pointsDiscount);
+        BigDecimal payPrice = maxDiscount.subtract(pointsDiscount);
 
         if (!markPaid(orderId, userId, payPrice)) {
             throw new BusinessException(409, "订单不可支付");
@@ -261,8 +267,7 @@ public class RoomOrderServiceImpl
                 existingPayment.setPointsUsed(usePoints);
                 paymentService.updateById(existingPayment);
             }
-            tryAssignRoom(orderId, order.getRoomTypeId());
-            paymentService.markPaid(order.getOrderNo(), "SIM" + System.currentTimeMillis());
+            paymentService.markPaid(order.getOrderNo(), "SIM-" + order.getOrderNo());
 
             memberPointsService.initUserMember(order.getUserId());
             memberPointsService.earnPoints(order.getUserId(), payPrice.intValue(),
@@ -282,6 +287,7 @@ public class RoomOrderServiceImpl
     // ==================== 取消订单 ====================
 
     @Override
+    @Transactional
     public void cancelOrder(Long orderId) {
         RoomOrder order = getById(orderId);
         if (order == null) throw new BusinessException(404, "订单不存在");
@@ -289,6 +295,7 @@ public class RoomOrderServiceImpl
     }
 
     @Override
+    @Transactional
     public void cancelOrder(String orderNo) {
         LambdaQueryWrapper<RoomOrder> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(RoomOrder::getOrderNo, orderNo);
@@ -343,120 +350,35 @@ public class RoomOrderServiceImpl
      */
     private void doCancel(RoomOrder order) {
         Integer statusBefore = order.getOrderStatus();
-        if (OrderStatusEnum.CANCEL.getCode().equals(statusBefore)
-                || OrderStatusEnum.FINISH.getCode().equals(statusBefore)
-                || OrderStatusEnum.REFUND.getCode().equals(statusBefore)) {
-            throw new BusinessException(409, "当前订单状态无法取消");
+        if (!OrderStatusEnum.WAIT_PAY.getCode().equals(statusBefore)) {
+            throw new BusinessException(409, "仅待支付订单可取消");
         }
 
         boolean changed = lambdaUpdate()
                 .eq(RoomOrder::getId, order.getId())
                 .eq(RoomOrder::getOrderStatus, statusBefore)
                 .set(RoomOrder::getOrderStatus, OrderStatusEnum.CANCEL.getCode())
-                .set(RoomOrder::getCancelTime, LocalDateTime.now())
-                .set(RoomOrder::getUpdateTime, LocalDateTime.now())
+                .set(RoomOrder::getCancelTime, LocalDateTime.now(StayDates.ZONE))
+                .set(RoomOrder::getUpdateTime, LocalDateTime.now(StayDates.ZONE))
                 .update();
         if (!changed) {
             throw new BusinessException(409, "订单状态已变更，请刷新后重试");
         }
 
-        releaseHolds(order.getOrderNo());
-        releasePhysicalRoom(order, statusBefore);
-        log.info("订单已取消: orderNo={}, 原状态={}", order.getOrderNo(), statusBefore);
-    }
-
-    /** 按 order_room_hold 逐日归还库存；明细删掉后再调用不会重复归还。 */
-    private void releaseHolds(String orderNo) {
-        List<OrderRoomHold> holds = holdMapper.selectByOrderNo(orderNo);
-        if (holds.isEmpty()) {
-            log.warn("订单无占用明细，跳过库存归还: orderNo={}", orderNo);
-            return;
+        List<OrderRoomHold> holds = holdMapper.selectByOrderNo(order.getOrderNo());
+        if (holds.size() != order.getDays()) {
+            throw new BusinessException(409, "间夜占用记录不完整，请联系前台核查");
         }
-        for (OrderRoomHold hold : holds) {
-            inventoryMapper.release(hold.getRoomTypeId(), hold.getBizDate());
-        }
-        holdMapper.deleteByOrderNo(orderNo);
-        log.info("已归还库存: orderNo={}, 天数={}", orderNo, holds.size());
-    }
-
-    private void releasePhysicalRoom(RoomOrder order, Integer statusBefore) {
-        if (order.getRoomId() == null) return;
-        // 已入住过的订单取消，房间状态交给保洁流程处理，不直接置为空闲
-        if (statusBefore != null && statusBefore >= OrderStatusEnum.CHECK_IN.getCode()) return;
-        roomService.lambdaUpdate()
-                .eq(Room::getId, order.getRoomId())
-                .eq(Room::getStatus, RoomStatusEnum.OCCUPIED.getCode())
-                .set(Room::getStatus, RoomStatusEnum.FREE.getCode())
-                .set(Room::getUpdateTime, LocalDateTime.now())
-                .update();
-    }
-
-    // ==================== 入住 / 退房 ====================
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void checkInOrder(Long orderId) {
-        RoomOrder order = getById(orderId);
-        if (order == null) throw new BusinessException(404, "订单不存在");
-        Integer statusBefore = order.getOrderStatus();
-        if (!OrderStatusEnum.PAID_CONFIRM.getCode().equals(statusBefore)
-                && !OrderStatusEnum.CONFIRMED.getCode().equals(statusBefore)) {
-            throw new BusinessException(409, "只有已支付/已确认的订单才能办理入住");
-        }
-
-        Long roomId = order.getRoomId();
-        if (roomId == null) {
-            Room room = findFreeRoom(order.getRoomTypeId());
-            if (room == null) {
-                throw new BusinessException(409, "该房型暂无空闲房间可办理入住");
+        for (int i = 0; i < holds.size(); i++) {
+            OrderRoomHold hold = holds.get(i);
+            if (!order.getRoomTypeId().equals(hold.getRoomTypeId())
+                    || !order.getCheckIn().plusDays(i).equals(hold.getBizDate())
+                    || inventoryMapper.release(hold.getRoomTypeId(), hold.getBizDate()) != 1) {
+                throw new BusinessException(409, "间夜库存异常，请联系前台核查");
             }
-            roomId = room.getId();
         }
-
-        boolean changed = lambdaUpdate()
-                .eq(RoomOrder::getId, orderId)
-                .eq(RoomOrder::getOrderStatus, statusBefore)
-                .set(RoomOrder::getOrderStatus, OrderStatusEnum.CHECK_IN.getCode())
-                .set(RoomOrder::getRoomId, roomId)
-                .set(RoomOrder::getUpdateTime, LocalDateTime.now())
-                .update();
-        if (!changed) {
-            throw new BusinessException(409, "订单状态已变更，请刷新后重试");
-        }
-
-        roomService.lambdaUpdate()
-                .eq(Room::getId, roomId)
-                .set(Room::getStatus, RoomStatusEnum.OCCUPIED.getCode())
-                .set(Room::getUpdateTime, LocalDateTime.now())
-                .update();
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void finishOrder(Long orderId) {
-        RoomOrder order = getById(orderId);
-        if (order == null) throw new BusinessException(404, "订单不存在");
-        if (!OrderStatusEnum.CHECK_IN.getCode().equals(order.getOrderStatus())) {
-            throw new BusinessException(409, "只有入住中的订单才能退房完结");
-        }
-
-        boolean changed = lambdaUpdate()
-                .eq(RoomOrder::getId, orderId)
-                .eq(RoomOrder::getOrderStatus, OrderStatusEnum.CHECK_IN.getCode())
-                .set(RoomOrder::getOrderStatus, OrderStatusEnum.FINISH.getCode())
-                .set(RoomOrder::getUpdateTime, LocalDateTime.now())
-                .update();
-        if (!changed) {
-            throw new BusinessException(409, "订单状态已变更，请刷新后重试");
-        }
-
-        if (order.getRoomId() != null) {
-            // 退房后房间进入待清扫，不直接置为空闲
-            roomService.lambdaUpdate()
-                    .eq(Room::getId, order.getRoomId())
-                    .set(Room::getStatus, RoomStatusEnum.CLEANING.getCode())
-                    .set(Room::getUpdateTime, LocalDateTime.now())
-                    .update();
+        if (holdMapper.deleteByOrderNo(order.getOrderNo()) != holds.size()) {
+            throw new BusinessException(409, "占用明细发生变化，取消失败");
         }
     }
 
@@ -524,7 +446,8 @@ public class RoomOrderServiceImpl
         // 顾客入住信息
         LambdaQueryWrapper<com.hotel.system.entity.HotelCustomer> cusWrapper =
                 new LambdaQueryWrapper<>();
-        cusWrapper.eq(com.hotel.system.entity.HotelCustomer::getOrderNo, order.getOrderNo());
+        cusWrapper.eq(com.hotel.system.entity.HotelCustomer::getOrderNo, order.getOrderNo())
+                .orderByAsc(com.hotel.system.entity.HotelCustomer::getId).last("LIMIT 1");
         com.hotel.system.entity.HotelCustomer customer = hotelCustomerService.getOne(cusWrapper, false);
         if (customer != null) {
             vo.setCustomerName(customer.getCustomerName());
@@ -545,38 +468,20 @@ public class RoomOrderServiceImpl
         return vo;
     }
 
-    // ==================== 库存维护 ====================
-
-    /**
-     * 重算某房型未来 90 天的日库存总量（物理房间数变化后调用，例如新增房间、房间转维修）。
-     * 只调整 total，不动 booked；已有 booked 大于新 total 的行不会被改写。
-     */
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void initRoomStock(Long roomTypeId) {
-        int total = inventoryService.countSellableRooms(roomTypeId);
-        LocalDate from = LocalDate.now();
-        List<LocalDate> window = from.datesUntil(from.plusDays(StayDates.WINDOW))
-                .collect(Collectors.toList());
-        inventoryMapper.ensureRows(roomTypeId, window, total);
-        int updated = inventoryMapper.refreshTotal(roomTypeId, from, total);
-        log.info("日库存已重置: roomTypeId={}, total={}, 调整行数={}", roomTypeId, total, updated);
-    }
-
     // ==================== 超时取消 ====================
 
     @Override
     public void processTimeoutOrders() {
-        LocalDateTime expireTime = LocalDateTime.now().minusMinutes(30);
+        LocalDateTime expireTime = LocalDateTime.now(StayDates.ZONE).minusMinutes(30);
 
         LambdaQueryWrapper<RoomOrder> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(RoomOrder::getOrderStatus, OrderStatusEnum.WAIT_PAY.getCode())
-                .lt(RoomOrder::getCreateTime, expireTime);
+                .le(RoomOrder::getCreateTime, expireTime);
 
         List<RoomOrder> list = this.list(wrapper);
         for (RoomOrder order : list) {
             try {
-                doCancel(order);
+                transactions.executeWithoutResult(tx -> doCancel(order));
                 log.info("超时取消订单: orderNo={}", order.getOrderNo());
             } catch (Exception e) {
                 log.error("超时取消订单失败: orderNo={}, err={}", order.getOrderNo(), e.getMessage());
@@ -585,38 +490,6 @@ public class RoomOrderServiceImpl
     }
 
     // ==================== 内部方法 ====================
-
-    private Room findFreeRoom(Long roomTypeId) {
-        List<Room> rooms = roomService.lambdaQuery()
-                .eq(Room::getRoomTypeId, roomTypeId)
-                .eq(Room::getStatus, RoomStatusEnum.FREE.getCode())
-                .orderByAsc(Room::getId)
-                .last("limit 1")
-                .list();
-        return rooms.isEmpty() ? null : rooms.get(0);
-    }
-
-    /** 支付成功后尝试预分配房间；没有空闲房间就留空，等办理入住时再分。 */
-    private void tryAssignRoom(Long orderId, Long roomTypeId) {
-        Room room = findFreeRoom(roomTypeId);
-        if (room == null) {
-            log.info("支付成功但暂无空闲房间，留待入住时分配: orderId={}, roomTypeId={}", orderId, roomTypeId);
-            return;
-        }
-        boolean locked = roomService.lambdaUpdate()
-                .eq(Room::getId, room.getId())
-                .eq(Room::getStatus, RoomStatusEnum.FREE.getCode())
-                .set(Room::getStatus, RoomStatusEnum.OCCUPIED.getCode())
-                .set(Room::getUpdateTime, LocalDateTime.now())
-                .update();
-        if (!locked) return;
-
-        lambdaUpdate()
-                .eq(RoomOrder::getId, orderId)
-                .isNull(RoomOrder::getRoomId)
-                .set(RoomOrder::getRoomId, room.getId())
-                .update();
-    }
 
     private BigDecimal getMemberDiscount(Long userId) {
         LambdaQueryWrapper<UserMember> wrapper = new LambdaQueryWrapper<>();
@@ -644,7 +517,7 @@ public class RoomOrderServiceImpl
      * 用当天库里已有的最大序号做种子，因此 Redis 被清空也不会从 1 重新开始。
      */
     private String nextOrderNo() {
-        String dateStr = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+        String dateStr = LocalDate.now(StayDates.ZONE).format(DateTimeFormatter.BASIC_ISO_DATE);
         String key = ORDER_SEQ_KEY_PREFIX + dateStr;
         if (!Boolean.TRUE.equals(stringRedisTemplate.hasKey(key))) {
             stringRedisTemplate.opsForValue()
