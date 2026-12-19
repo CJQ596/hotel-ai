@@ -11,6 +11,13 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    strictPort: true
+    strictPort: true,
+    proxy: {
+      '/gateway': {
+        target: process.env.HOTEL_API || 'http://127.0.0.1:8080',
+        changeOrigin: true,
+        rewrite: path => path.replace(/^\/gateway/, '')
+      }
+    }
   }
 })

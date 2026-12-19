@@ -9,18 +9,8 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-const form = reactive({ phone: '', code: '123456' })
+const form = reactive({ phone: '', code: '' })
 const loading = ref(false)
-
-function fillAdmin() {
-  form.phone = '13800001111'
-  form.code = '123456'
-}
-
-function fillRandom() {
-  form.phone = '139' + String(Math.floor(100000000 + Math.random() * 900000000))
-  form.code = '123456'
-}
 
 async function handleSubmit() {
   if (!/^1\d{10}$/.test(form.phone)) {
@@ -37,7 +27,7 @@ async function handleSubmit() {
     auth.setLogin(result)
     ElMessage.success('登录成功')
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/rooms'
-    router.push(redirect)
+    await router.replace(/^\/(rooms|orders|admin\/orders)(\/|\?|$)/.test(redirect) ? redirect : '/rooms')
   } finally {
     loading.value = false
   }
@@ -47,31 +37,28 @@ async function handleSubmit() {
 <template>
   <div class="login-page">
     <div class="login-card">
-      <div class="login-brand">IntelliHotel</div>
-      <p class="login-subtitle">智能酒店预订系统 · 演示版</p>
+      <div class="login-brand">栖程酒店</div>
+      <p class="login-subtitle">登录后继续预订或查看订单</p>
 
       <el-form label-position="top" @submit.prevent="handleSubmit">
         <el-form-item label="手机号">
           <el-input v-model="form.phone" placeholder="请输入 11 位手机号" maxlength="11" />
         </el-form-item>
         <el-form-item label="验证码">
-          <el-input v-model="form.code" placeholder="演示验证码 123456" maxlength="6" />
+          <el-input v-model="form.code" placeholder="请输入 6 位验证码" maxlength="6" />
         </el-form-item>
         <el-button
           type="primary"
           class="login-btn"
           :loading="loading"
-          @click="handleSubmit"
+          native-type="submit"
         >
           登录 / 自动注册
         </el-button>
       </el-form>
 
-      <div class="quick-links">
-        <el-button link type="primary" @click="fillAdmin">管理员演示账号</el-button>
-        <el-button link type="primary" @click="fillRandom">随机新用户</el-button>
-      </div>
-      <p class="login-hint">演示验证码固定为 123456；新手机号将自动注册为普通用户。</p>
+      <p class="login-hint">首次登录将自动注册。演示环境请使用本地配置的验证码。</p>
+      <router-link class="quick-links" to="/rooms">返回查房</router-link>
     </div>
   </div>
 </template>
@@ -79,11 +66,12 @@ async function handleSubmit() {
 <style scoped>
 .login-page {
   min-height: calc(100vh - 96px);
+  border-radius: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: linear-gradient(135deg, #eef2f7 0%, #dbe6f3 100%);
+  background: linear-gradient(125deg, #e0ebe3, #faf1dc);
 }
 
 .login-card {

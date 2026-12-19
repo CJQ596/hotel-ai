@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElDatePicker, ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
 import { getAvailability, getRoomTypeDetail } from '@/api/room'
 import { createOrder } from '@/api/order'
 import type { RoomAvailability, RoomTypeDetailVO } from '@/types'
 import ImageFallback from '@/components/ImageFallback.vue'
+import { dateAt, dateError, disableOutsideWindow } from '@/utils/stay'
+import { useAuthStore } from '@/stores/auth'
 import { formatMoney } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const detail = ref<RoomTypeDetailVO | null>(null)
 const availability = ref<RoomAvailability | null>(null)
 const loading = ref(false)
@@ -18,8 +21,8 @@ const stockLoading = ref(false)
 const submitting = ref(false)
 
 // 从列表页带过来的日期优先，否则默认明天 1 晚
-const checkIn = ref<string>((route.query.checkIn as string) || dayjs().add(1, 'day').format('YYYY-MM-DD'))
-const checkOut = ref<string>((route.query.checkOut as string) || dayjs().add(2, 'day').format('YYYY-MM-DD'))
+const checkIn = ref<string>((route.query.checkIn as string) || dateAt(1))
+const checkOut = ref<string>((route.query.checkOut as string) || dateAt(2))
 
 const nights = computed(() => {
   if (!checkIn.value || !checkOut.value) return 0
@@ -33,24 +36,22 @@ const totalPrice = computed(() => {
 })
 
 const minAvailable = computed(
-  () => availability.value?.minAvailable ?? detail.value?.availableCount ?? 0
+  () => availability.value?.minAvailable ?? 0
 )
 
 // 逐日条优先用最新一次可用性查询的结果，切日期后立刻刷新
-const dayStocks = computed(() => availability.value?.days ?? detail.value?.days ?? [])
+const dayStocks = computed(() => availability.value?.days ?? [])
 
 const soldOutDates = computed(
   () => (availability.value?.days || []).filter((d) => d.available <= 0).map((d) => d.date)
 )
 
-function disablePast(date: Date) {
-  return dayjs(date).isBefore(dayjs().startOf('day'))
-}
+const dateWarning = computed(() => dateError(checkIn.value, checkOut.value))
+let latest = 0
 
-function pickNights(count: number) {
-  const start = dayjs().add(1, 'day')
-  checkIn.value = start.format('YYYY-MM-DD')
-  checkOut.value = start.add(count, 'day').format('YYYY-MM-DD')
+function pickNights(count: number, start = 1) {
+  checkIn.value = dateAt(start)
+  checkOut.value = dateAt(start + count)
 }
 
 async function loadDetail() {
@@ -63,17 +64,18 @@ async function loadDetail() {
 }
 
 async function loadAvailability() {
-  if (!detail.value || nights.value <= 0) {
-    availability.value = null
-    return
-  }
+  const id = ++latest
+  availability.value = null
+  stockLoading.value = false
+  if (!detail.value || dateWarning.value) return
   stockLoading.value = true
   try {
-    availability.value = await getAvailability(detail.value.id, checkIn.value, checkOut.value)
+    const stock = await getAvailability(detail.value.id, checkIn.value, checkOut.value)
+    if (latest === id) availability.value = stock
   } catch {
-    availability.value = null
+    // 请求层已提示错误。禁止使用旧余量下单。
   } finally {
-    stockLoading.value = false
+    if (latest === id) stockLoading.value = false
   }
 }
 
@@ -86,35 +88,15 @@ function weekday(date: string) {
 }
 
 watch([checkIn, checkOut], () => {
-  if (!detail.value) return
-  if (nights.value <= 0 || nights.value > 30) {
-    // 区间非法时清空余房视图，避免展示上一段日期的数字
-    availability.value = null
-    return
-  }
+  router.replace({ query: { checkIn: checkIn.value, checkOut: checkOut.value } })
   loadAvailability()
 })
 
 async function handleBook() {
-  if (!detail.value) return
-  if (!checkIn.value || !checkOut.value) {
-    ElMessage.warning('请选择入住和退房日期')
-    return
-  }
-  if (nights.value <= 0) {
-    ElMessage.warning('退房日期必须晚于入住日期')
-    return
-  }
-  if (nights.value > 30) {
-    ElMessage.warning('单次最多预订 30 晚')
-    return
-  }
-  if (minAvailable.value <= 0) {
-    ElMessage.warning(
-      soldOutDates.value.length
-        ? `${soldOutDates.value.join('、')} 已满房，请调整日期`
-        : '该房型在所选日期已无可订房间'
-    )
+  if (!detail.value || submitting.value || stockLoading.value || dateWarning.value || minAvailable.value <= 0) return
+  if (!auth.isLoggedIn) {
+    const redirect = router.resolve({ path: route.path, query: { checkIn: checkIn.value, checkOut: checkOut.value } }).fullPath
+    await router.push({ name: 'login', query: { redirect } })
     return
   }
 
@@ -127,7 +109,9 @@ async function handleBook() {
       rentType: detail.value.rentType || undefined
     })
     ElMessage.success(`下单成功：${orderNo}`)
-    router.push({ name: 'orders' })
+    await router.push({ name: 'orders' })
+  } catch {
+    await loadAvailability()
   } finally {
     submitting.value = false
   }
@@ -141,7 +125,7 @@ onMounted(async () => {
 
 <template>
   <div v-loading="loading">
-    <el-page-header class="detail-header" @back="router.back()">
+    <el-page-header class="detail-header" @back="router.push({ path: '/rooms', query: { checkIn, checkOut } })">
       <template #content>
         <span class="detail-header-title">房型详情</span>
       </template>
@@ -159,7 +143,7 @@ onMounted(async () => {
           <div class="meta-row">
             <span v-if="detail.area">面积 {{ detail.area }}㎡</span>
             <span v-if="detail.bedNum">{{ detail.bedNum }} 床</span>
-            <span :class="{ 'sold-out-text': minAvailable <= 0 }">
+            <span v-if="availability" :class="{ 'sold-out-text': minAvailable <= 0 }">
               {{ nights > 0 ? `所选日期可订 ${minAvailable} 间` : `共 ${minAvailable} 间` }}
             </span>
           </div>
@@ -188,20 +172,7 @@ onMounted(async () => {
             </div>
           </div>
 
-          <div v-if="detail.roomNums?.length" class="room-nums">
-            <span class="muted">房号（容量参考，支付后分配）：</span>
-            <el-tag v-for="num in detail.roomNums" :key="num" size="small" class="room-tag">
-              {{ num }}
-            </el-tag>
-          </div>
-          <el-alert
-            class="stock-note"
-            type="info"
-            :closable="false"
-            show-icon
-            title="库存按天独立占用：任一天满房，整段预订都会被拒绝。"
-            description="下单只占用房型的按日库存，不锁定具体房号；支付成功后才分配房间。"
-          />
+          <p class="muted">到店办理入住时分配房号。请在下单后 30 分钟内支付，超时后订单将自动取消。</p>
         </div>
       </div>
 
@@ -212,7 +183,7 @@ onMounted(async () => {
         </div>
 
         <div class="quick-row">
-          <span class="muted">快捷选择：</span>
+          <el-button size="small" @click="pickNights(1, 0)">今天 1 晚</el-button>
           <el-button size="small" @click="pickNights(1)">明天 1 晚</el-button>
           <el-button size="small" @click="pickNights(2)">明天 2 晚</el-button>
         </div>
@@ -224,7 +195,7 @@ onMounted(async () => {
               type="date"
               placeholder="入住日期"
               value-format="YYYY-MM-DD"
-              :disabled-date="disablePast"
+              :disabled-date="disableOutsideWindow"
               style="width: 100%"
             />
           </el-form-item>
@@ -234,7 +205,7 @@ onMounted(async () => {
               type="date"
               placeholder="退房日期"
               value-format="YYYY-MM-DD"
-              :disabled-date="disablePast"
+              :disabled-date="disableOutsideWindow"
               style="width: 100%"
             />
           </el-form-item>
@@ -246,12 +217,12 @@ onMounted(async () => {
             <span class="summary-value">{{ nights }}</span>
           </div>
           <div>
-            <span class="muted">合计</span>
+            <span class="muted">预估合计</span>
             <span class="price summary-value">{{ formatMoney(totalPrice) }}</span>
           </div>
         </div>
 
-        <div class="remain-row">
+        <div v-if="availability" class="remain-row">
           <span class="muted">所选日期可订</span>
           <span class="remain-value" :class="{ 'sold-out-text': minAvailable <= 0 }">
             {{ minAvailable }} 间
@@ -262,10 +233,10 @@ onMounted(async () => {
           type="primary"
           class="book-btn"
           :loading="submitting"
-          :disabled="minAvailable <= 0"
+          :disabled="!availability || stockLoading || minAvailable <= 0"
           @click="handleBook"
         >
-          {{ minAvailable <= 0 ? '所选日期已满房' : '立即预订' }}
+          {{ dateWarning || (stockLoading ? '查询余量中' : !availability ? '暂时无法查房' : minAvailable <= 0 ? '所选日期已满房' : auth.isLoggedIn ? '立即预订' : '登录后预订') }}
         </el-button>
       </div>
     </div>

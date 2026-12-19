@@ -1,60 +1,69 @@
-import axios from 'axios'
+import axios, { type AxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
-import type { ApiResponse } from '@/types'
+import { useAuthStore } from '@/stores/auth'
+import type { ApiResponse, LoginResult } from '@/types'
 
 const http = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080',
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/gateway',
   timeout: 15000
 })
 
-function clearAuthStorage() {
-  localStorage.removeItem('accessToken')
-  localStorage.removeItem('refreshToken')
-  localStorage.removeItem('user')
+export class ApiError extends Error {
+  constructor(public code: number, message: string) {
+    super(message)
+  }
 }
 
-http.interceptors.request.use((config) => {
-  const token = localStorage.getItem('accessToken')
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
-  return config
-})
+let refreshing: Promise<void> | undefined
 
-http.interceptors.response.use(
-  (response) => {
-    const body = response.data as ApiResponse<unknown>
-    if (body && typeof body === 'object' && typeof body.code === 'number') {
-      if (body.code === 200) {
-        return body.data as never
-      }
-      if (body.code === 401 || body.code === 40101) {
-        clearAuthStorage()
-        if (!location.pathname.startsWith('/login')) {
-          const redirect = encodeURIComponent(location.pathname + location.search)
-          location.assign(`/login?redirect=${redirect}`)
-        }
-        ElMessage.error(body.message || '登录已失效，请重新登录')
-        return Promise.reject(new Error(body.message))
-      }
-      ElMessage.error(body.message || '请求失败')
-      return Promise.reject(new Error(body.message))
+async function rotate() {
+  const auth = useAuthStore()
+  const refreshToken = auth.refreshToken
+  const { data } = await http.post<ApiResponse<LoginResult>>(
+    '/api/token/refresh', new URLSearchParams({ refreshToken })
+  )
+  if (auth.refreshToken !== refreshToken) throw new Error('会话已切换')
+  if (data.code !== 200) throw new ApiError(401, '请重新登录')
+  auth.setLogin(data.data)
+}
+
+async function send<T>(config: AxiosRequestConfig, retry = true): Promise<T> {
+  const auth = useAuthStore()
+  const token = auth.token
+  const userId = auth.user?.id
+  const { data } = await http.request<ApiResponse<T>>({
+    ...config, headers: token ? { Authorization: 'Bearer ' + token } : {}
+  })
+  if (data.code === 200) return data.data
+  if (data.code === 40101 && retry && auth.refreshToken && auth.user?.id === userId) {
+    if (auth.token === token) {
+      refreshing ??= rotate().finally(() => { refreshing = undefined })
+      await refreshing
     }
-    return response.data
-  },
-  (error) => {
-    const message =
-      error?.response?.data?.message || error?.message || '网络异常，请检查后端是否启动'
-    ElMessage.error(message)
-    return Promise.reject(error)
+    return send<T>(config, false)
   }
-)
+  throw new ApiError(data.code, data.message || '请求失败')
+}
+
+async function request<T>(config: AxiosRequestConfig): Promise<T> {
+  try {
+    return await send<T>(config)
+  } catch (error) {
+    if (error instanceof ApiError && [401, 40101].includes(error.code)) {
+      useAuthStore().clear()
+      if (location.pathname !== '/login') {
+        location.assign('/login?redirect=' + encodeURIComponent(location.pathname + location.search))
+      }
+    }
+    ElMessage.error(error instanceof ApiError ? error.message : '暂时无法连接服务，请稍后重试')
+    throw error
+  }
+}
 
 export const api = {
-  get: <T>(url: string, params?: Record<string, unknown>) =>
-    http.get(url, { params }) as unknown as Promise<T>,
+  get: <T>(url: string, params?: Record<string, unknown>) => request<T>({ url, params }),
   post: <T>(url: string, params?: Record<string, unknown>, data?: unknown) =>
-    http.post(url, data, { params }) as unknown as Promise<T>,
+    request<T>({ method: 'POST', url, params, data }),
   delete: <T>(url: string, params?: Record<string, unknown>) =>
-    http.delete(url, { params }) as unknown as Promise<T>
+    request<T>({ method: 'DELETE', url, params })
 }

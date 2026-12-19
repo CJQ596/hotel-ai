@@ -13,6 +13,7 @@ export interface PageResult<T> {
 }
 
 export interface UserInfo {
+  permissions: string[]
   id: number
   phone: string
   username?: string | null
@@ -117,6 +118,9 @@ export interface OrderDetailVO extends OrderVO {
 }
 
 export interface AdminOrderVO {
+  roomNum?: string
+  hotelName?: string
+  typeName?: string
   id: number
   orderNo: string
   userId: number

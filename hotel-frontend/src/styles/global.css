@@ -1,9 +1,16 @@
 :root {
-  --brand: #1f3a5f;
-  --brand-light: #2d5a8e;
-  --bg: #f5f7fa;
+  --display: Georgia, 'Songti SC', 'STSong', 'SimSun', serif;
+  --el-color-primary: #176052;
+  --el-color-primary-light-3: #3b796b;
+  --el-color-primary-light-5: #6d9e93;
+  --el-color-primary-light-7: #c6ded6;
+  --el-color-primary-light-9: #edf5f1;
+  --el-color-primary-dark-2: #123f38;
+  --brand: #164b43;
+  --brand-light: #327164;
+  --bg: #f7f7f1;
   --text: #1f2937;
-  --muted: #6b7280;
+  --muted: #63716f;
 }
 
 * {
@@ -28,6 +35,7 @@ body {
 }
 
 .app-header {
+  padding-inline: max(20px, (100vw - 1148px)/2);
   display: flex;
   align-items: center;
   gap: 24px;
@@ -39,6 +47,11 @@ body {
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  font-family: var(--display);
   font-size: 20px;
   font-weight: 700;
   color: var(--brand);
@@ -76,6 +89,17 @@ body {
 }
 
 .price {
-  color: #d97706;
+  color: #9d531f;
   font-weight: 700;
+}
+
+a { color: var(--brand); }
+@media (max-width: 720px) {
+  .app-header { padding: 0 12px; gap: 8px; }
+  .app-header .username, .app-header .brand svg { display: none; }
+  .app-header .brand { font-size: 16px; white-space: nowrap; }
+  .app-header .el-menu--horizontal .el-menu-item { padding: 0 7px; font-size: 13px; }
+  .app-header .el-button { padding: 6px; }
+  .app-main { padding: 12px; }
+  .el-message-box { max-width: 92vw; }
 }

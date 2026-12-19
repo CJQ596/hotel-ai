@@ -20,6 +20,7 @@ export const useAuthStore = defineStore('auth', () => {
   const refreshToken = ref(localStorage.getItem(REFRESH_KEY) || '')
   const user = ref<UserInfo | null>(parseUser())
 
+  const canManage = computed(() => user.value?.permissions?.includes('order:manage') ?? false)
   const isLoggedIn = computed(() => Boolean(token.value))
 
   function setLogin(result: LoginResult) {
@@ -40,5 +41,5 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem(USER_KEY)
   }
 
-  return { token, refreshToken, user, isLoggedIn, setLogin, clear }
+  return { token, refreshToken, user, canManage, isLoggedIn, setLogin, clear }
 })

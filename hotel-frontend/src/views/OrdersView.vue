@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElTable, ElTableColumn, ElPagination, ElDrawer, ElTabs, ElTabPane, ElDescriptions, ElDescriptionsItem, ElMessage, ElMessageBox } from 'element-plus'
 import { cancelOrder, getMyOrders, getOrderDetail, payOrder } from '@/api/order'
 import type { OrderDetailVO, OrderVO } from '@/types'
 import { formatMoney, orderStatusLabel, orderStatusType } from '@/utils/format'
@@ -8,7 +8,7 @@ import { formatMoney, orderStatusLabel, orderStatusType } from '@/utils/format'
 const tabs = [
   { label: '全部', value: 'all' },
   { label: '待支付', value: '1' },
-  { label: '已支付待确认', value: '2' },
+  { label: '待入住', value: '2' },
   { label: '入住中', value: '4' },
   { label: '已完成', value: '5' },
   { label: '已取消', value: '6' }
@@ -43,8 +43,8 @@ async function load() {
 }
 
 watch(activeTab, () => {
-  pageNum.value = 1
-  load()
+  if (pageNum.value === 1) load()
+  else pageNum.value = 1
 })
 watch(pageNum, load)
 
@@ -65,6 +65,8 @@ async function handlePay(order: OrderVO) {
     await payOrder(order.id)
     ElMessage.success('支付成功')
     await load()
+  } catch {
+    await load()
   } finally {
     actingId.value = null
   }
@@ -84,6 +86,8 @@ async function handleCancel(order: OrderVO) {
   try {
     await cancelOrder(order.id)
     ElMessage.success('订单已取消')
+    await load()
+  } catch {
     await load()
   } finally {
     actingId.value = null
@@ -106,6 +110,7 @@ async function openDetail(order: OrderVO) {
   <div>
     <h2 class="page-title">我的订单</h2>
 
+    <p class="muted">待支付订单将在 30 分钟后自动取消。已支付订单如需变更，请联系前台。</p>
     <el-tabs v-model="activeTab" class="order-tabs">
       <el-tab-pane v-for="tab in tabs" :key="tab.value" :label="tab.label" :name="tab.value" />
     </el-tabs>
@@ -118,6 +123,7 @@ async function openDetail(order: OrderVO) {
       <el-table-column label="房间" width="100">
         <template #default="{ row }">
           <span v-if="row.roomNum">{{ row.roomNum }}</span>
+          <span v-else-if="row.orderStatus === 6">—</span>
           <el-tag v-else size="small" type="info">待分配</el-tag>
         </template>
       </el-table-column>
@@ -137,16 +143,16 @@ async function openDetail(order: OrderVO) {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="createTime" label="下单时间" min-width="170" />
-      <el-table-column label="操作" width="220" fixed="right">
+
+      <el-table-column label="操作" width="158" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+          <el-button link type="primary" @click="openDetail(row as OrderVO)">详情</el-button>
           <el-button
             v-if="row.orderStatus === 1"
             link
             type="success"
             :loading="actingId === row.id"
-            @click="handlePay(row)"
+            @click="handlePay(row as OrderVO)"
           >
             支付
           </el-button>
@@ -155,7 +161,7 @@ async function openDetail(order: OrderVO) {
             link
             type="danger"
             :loading="actingId === row.id"
-            @click="handleCancel(row)"
+            @click="handleCancel(row as OrderVO)"
           >
             取消
           </el-button>
@@ -173,7 +179,7 @@ async function openDetail(order: OrderVO) {
       />
     </div>
 
-    <el-drawer v-model="detailVisible" title="订单详情" size="420px">
+    <el-drawer v-model="detailVisible" title="订单详情" size="min(420px, 100vw)">
       <div v-loading="detailLoading" class="detail-body">
         <el-descriptions v-if="detail" :column="1" border>
           <el-descriptions-item label="订单号">{{ detail.orderNo }}</el-descriptions-item>
@@ -184,12 +190,12 @@ async function openDetail(order: OrderVO) {
           </el-descriptions-item>
           <el-descriptions-item label="酒店">{{ detail.hotelName || '-' }}</el-descriptions-item>
           <el-descriptions-item label="房型">{{ detail.typeName || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="房间">{{ detail.roomNum || '支付后分配' }}</el-descriptions-item>
+          <el-descriptions-item label="房间">{{ detail.roomNum || (detail.orderStatus === 6 ? '—' : '入住时分配') }}</el-descriptions-item>
           <el-descriptions-item label="日期">
             {{ detail.checkIn }} ~ {{ detail.checkOut }}（{{ detail.days }} 晚）
           </el-descriptions-item>
           <el-descriptions-item label="总价">{{ formatMoney(detail.totalPrice) }}</el-descriptions-item>
-          <el-descriptions-item label="实付">{{ formatMoney(detail.payPrice) }}</el-descriptions-item>
+          <el-descriptions-item label="应付">{{ formatMoney(detail.payPrice) }}</el-descriptions-item>
           <el-descriptions-item label="支付方式">{{ detail.payType || '-' }}</el-descriptions-item>
           <el-descriptions-item label="支付流水">{{ detail.transactionId || '-' }}</el-descriptions-item>
           <el-descriptions-item label="下单时间">{{ detail.createTime || '-' }}</el-descriptions-item>

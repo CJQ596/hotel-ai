@@ -11,10 +11,11 @@ const router = createRouter({
       meta: { public: true }
     },
     { path: '/', redirect: '/rooms' },
-    { path: '/rooms', name: 'rooms', component: () => import('@/views/RoomListView.vue') },
+    { path: '/rooms', name: 'rooms', meta: { public: true }, component: () => import('@/views/RoomListView.vue') },
     {
       path: '/rooms/:id',
       name: 'room-detail',
+      meta: { public: true },
       component: () => import('@/views/RoomDetailView.vue')
     },
     { path: '/orders', name: 'orders', component: () => import('@/views/OrdersView.vue') },
@@ -32,6 +33,7 @@ router.beforeEach((to) => {
   if (!to.meta.public && !auth.isLoggedIn) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
+  if (to.name === 'admin-orders' && !auth.canManage) return { name: 'rooms' }
   if (to.name === 'login' && auth.isLoggedIn) {
     return { name: 'rooms' }
   }

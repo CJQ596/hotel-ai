@@ -9,7 +9,7 @@ defineEmits<{ (e: 'select'): void }>()
 
 <template>
   <el-card class="room-card" shadow="hover" @click="$emit('select')">
-    <ImageFallback :src="room.coverImage" :text="room.typeName" height="170px" />
+    <ImageFallback :src="room.coverImage" :text="room.typeName" height="214px" />
     <div class="room-body">
       <div class="room-title-row">
         <span class="room-name">{{ room.typeName }}</span>
@@ -45,7 +45,7 @@ defineEmits<{ (e: 'select'): void }>()
 }
 
 .room-body {
-  padding: 14px 16px 16px;
+  padding: 20px;
 }
 
 .room-title-row {
@@ -56,7 +56,9 @@ defineEmits<{ (e: 'select'): void }>()
 }
 
 .room-name {
-  font-size: 17px;
+  font-family: var(--display);
+  color: var(--brand);
+  font-size: 21px;
   font-weight: 600;
 }
 
@@ -86,6 +88,7 @@ defineEmits<{ (e: 'select'): void }>()
   margin-top: 14px;
 }
 
+.price { font: 600 25px Georgia, serif; }
 .detail-link {
   margin-left: auto;
 }

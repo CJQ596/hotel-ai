@@ -7,7 +7,7 @@ export type TagType = 'success' | 'warning' | 'info' | 'danger' | 'primary'
 
 export const ORDER_STATUS: Record<number, { label: string; type: TagType }> = {
   1: { label: '待支付', type: 'warning' },
-  2: { label: '已支付待确认', type: 'primary' },
+  2: { label: '待入住', type: 'primary' },
   3: { label: '已确认', type: 'primary' },
   4: { label: '入住中', type: 'success' },
   5: { label: '已完成', type: 'success' },
