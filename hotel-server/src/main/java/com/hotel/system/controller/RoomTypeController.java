@@ -72,7 +72,8 @@ public class RoomTypeController {
         return R.success();
     }
 
-    @Operation(summary = "获取上架房型列表-用户端可用")
+    @RequiresPerm("room:type:manage")
+    @Operation(summary = "获取上架房型列表")
     @GetMapping("/list/enable")
     public R<List<RoomType>> listEnable() {
         LambdaQueryWrapper<RoomType> wrapper = new LambdaQueryWrapper<>();

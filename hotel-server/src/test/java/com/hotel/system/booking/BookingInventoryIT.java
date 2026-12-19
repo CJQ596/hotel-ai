@@ -103,6 +103,7 @@ class BookingInventoryIT {
             registry.add("spring.data.redis.port", () -> 6379);
         }
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "20");
+        registry.add("app.jobs.enabled", () -> false);
         registry.add("app.demo.enabled", () -> true);
         registry.add("app.auth.demo-code", () -> "123456");
         registry.add("jwt.secret", () -> "intellihotel-test-secret-key-must-be-long-enough-48b");

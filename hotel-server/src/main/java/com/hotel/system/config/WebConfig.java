@@ -26,7 +26,7 @@ public class WebConfig implements WebMvcConfigurer {
                 .excludePathPatterns("/api/login", "/api/token/refresh", "/api/user/login",
                         "/api/file/download/**", "/user/hotel", "/user/roomType/list",
                         "/user/roomType/detail/{id}", "/user/roomType/availability",
-                        "/doc.html", "/webjars/**", "/swagger-resources/**", "/v3/api-docs/**")
+                        "/doc.html", "/webjars/**", "/swagger-resources/**", "/v3/api-docs/**", "/v3/api-docs.yaml")
                 .order(1);
         registry.addInterceptor(permissionInterceptor).addPathPatterns("/**").order(2);
     }

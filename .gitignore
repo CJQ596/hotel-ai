@@ -68,3 +68,5 @@ hotel-server/uploads/
 
 # 本地敏感配置（.yaml 兼容）
 application-local.yaml
+application-dev.yaml
+.workbuddy/
